@@ -10,6 +10,36 @@ OUTPUT_ROOT = ROOT / "outputs" / "latest"
 FIG_DIR = ROOT / "report_helper" / "figures"
 TABLE_DIR = ROOT / "report_helper" / "tables"
 
+METHODS = [
+    {
+        "label": "Random frozen",
+        "short_label": "Random",
+        "experiment": "random_frozen_backbone",
+        "metric": "linear_probe_best_test_accuracy",
+        "column": "random_accuracy",
+        "color": "#9E9E9E",
+        "projection_title": "Random frozen features",
+    },
+    {
+        "label": "SSL encoder",
+        "short_label": "SSL",
+        "experiment": "ssl_baseline",
+        "metric": "linear_probe_best_test_accuracy",
+        "column": "ssl_accuracy",
+        "color": "#4C78A8",
+        "projection_title": "SSL encoder features",
+    },
+    {
+        "label": "SL end-to-end",
+        "short_label": "SL",
+        "experiment": "sl_baseline",
+        "metric": "supervised_best_test_accuracy",
+        "column": "sl_accuracy",
+        "color": "#F58518",
+        "projection_title": "SL features",
+    },
+]
+
 CLASS_ORDER = [
     "airplane",
     "automobile",
@@ -48,50 +78,56 @@ def read_json(path: Path) -> dict:
 
 
 def load_accuracy_summary() -> pd.DataFrame:
-    random_summary = read_json(OUTPUT_ROOT / "random_frozen_backbone" / "summary.json")
-    ssl_summary = read_json(OUTPUT_ROOT / "ssl_baseline" / "summary.json")
-    return pd.DataFrame(
-        [
+    rows = []
+    for method in METHODS:
+        summary = read_json(OUTPUT_ROOT / method["experiment"] / "summary.json")
+        rows.append(
             {
-                "method": "Random frozen",
-                "accuracy": random_summary["metrics"]["linear_probe_best_test_accuracy"],
-            },
-            {
-                "method": "SSL encoder",
-                "accuracy": ssl_summary["metrics"]["linear_probe_best_test_accuracy"],
-            },
-        ]
-    )
+                "method": method["label"],
+                "method_short": method["short_label"],
+                "accuracy": summary["metrics"][method["metric"]],
+                "color": method["color"],
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def load_per_class() -> pd.DataFrame:
-    random_per_class = pd.read_csv(
-        OUTPUT_ROOT / "random_frozen_backbone" / "artifacts" / "per_class_metrics.csv"
-    )[["class_name", "accuracy"]].rename(columns={"accuracy": "random_accuracy"})
-    ssl_per_class = pd.read_csv(
-        OUTPUT_ROOT / "ssl_baseline" / "artifacts" / "per_class_metrics.csv"
-    )[["class_name", "accuracy"]].rename(columns={"accuracy": "ssl_accuracy"})
-    return random_per_class.merge(ssl_per_class, on="class_name")
+    per_class = None
+    for method in METHODS:
+        method_per_class = pd.read_csv(
+            OUTPUT_ROOT / method["experiment"] / "artifacts" / "per_class_metrics.csv"
+        )[["class_name", "accuracy"]].rename(columns={"accuracy": method["column"]})
+        if per_class is None:
+            per_class = method_per_class
+        else:
+            per_class = per_class.merge(method_per_class, on="class_name")
+    return per_class
 
 
 def write_summary_table(accuracy_summary: pd.DataFrame, per_class: pd.DataFrame) -> None:
+    sl_accuracy = accuracy_summary.loc[
+        accuracy_summary["method"] == "SL end-to-end", "accuracy"
+    ].iloc[0]
     rows = []
-    for method, column in [
-        ("Random frozen", "random_accuracy"),
-        ("SSL encoder", "ssl_accuracy"),
-    ]:
+    for method in METHODS:
+        accuracy = accuracy_summary.loc[
+            accuracy_summary["method"] == method["label"], "accuracy"
+        ].iloc[0]
+        column = method["column"]
         rows.append(
-            f"{method} & "
-            f"{accuracy_summary.loc[accuracy_summary['method'] == method, 'accuracy'].iloc[0]:.2f} & "
+            f"{method['label']} & "
+            f"{accuracy:.2f} & "
+            f"{sl_accuracy - accuracy:.2f} & "
             f"{per_class[column].std(ddof=0):.2f} & "
             f"{(per_class[column].max() - per_class[column].min()):.2f}\\\\"
         )
 
     table = "\n".join(
         [
-            "\\begin{tabular}{lrrr}",
+            "\\begin{tabular}{lrrrr}",
             "\\toprule",
-            "Method & Accuracy (\\%) & Class std. & Class range\\\\",
+            "Method & Accuracy (\\%) & Gap to SL & Class std. & Class range\\\\",
             "\\midrule",
             *rows,
             "\\bottomrule",
@@ -102,22 +138,22 @@ def write_summary_table(accuracy_summary: pd.DataFrame, per_class: pd.DataFrame)
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     (TABLE_DIR / "random_frozen_summary.tex").write_text(table, encoding="utf-8")
 
-    table_frame = pd.DataFrame(
-        [
+    table_rows = []
+    for method in METHODS:
+        accuracy = accuracy_summary.loc[
+            accuracy_summary["method"] == method["label"], "accuracy"
+        ].iloc[0]
+        column = method["column"]
+        table_rows.append(
             {
-                "method": method,
-                "accuracy": accuracy_summary.loc[
-                    accuracy_summary["method"] == method, "accuracy"
-                ].iloc[0],
+                "method": method["label"],
+                "accuracy": accuracy,
+                "gap_to_sl": sl_accuracy - accuracy,
                 "class_std": per_class[column].std(ddof=0),
                 "class_range": per_class[column].max() - per_class[column].min(),
             }
-            for method, column in [
-                ("Random frozen", "random_accuracy"),
-                ("SSL encoder", "ssl_accuracy"),
-            ]
-        ]
-    )
+        )
+    table_frame = pd.DataFrame(table_rows)
     table_frame.to_csv(TABLE_DIR / "random_frozen_summary.csv", index=False)
 
 
@@ -149,22 +185,22 @@ def draw_projection(ax: plt.Axes, experiment: str, title: str) -> None:
 def make_projection_and_accuracy_plot(accuracy_summary: pd.DataFrame) -> None:
     fig, axes = plt.subplots(
         1,
-        3,
-        figsize=(7.2, 2.8),
-        gridspec_kw={"width_ratios": [0.72, 1, 1]},
+        4,
+        figsize=(7.2, 2.65),
+        gridspec_kw={"width_ratios": [0.85, 1, 1, 1]},
         constrained_layout=True,
     )
 
     ax = axes[0]
     ax.bar(
-        accuracy_summary["method"],
+        accuracy_summary["method_short"],
         accuracy_summary["accuracy"],
-        color=["#9E9E9E", "#4C78A8"],
-        width=0.62,
+        color=accuracy_summary["color"],
+        width=0.64,
     )
     ax.set_ylim(0, 100)
-    ax.set_ylabel("Linear-probe accuracy (%)")
-    ax.set_title("Accuracy gap")
+    ax.set_ylabel("Test accuracy (%)")
+    ax.set_title("Overall accuracy")
     ax.grid(axis="y", color="#D9D9D9", linewidth=0.6)
     ax.set_axisbelow(True)
     for index, row in accuracy_summary.iterrows():
@@ -176,14 +212,11 @@ def make_projection_and_accuracy_plot(accuracy_summary: pd.DataFrame) -> None:
             va="bottom",
             fontsize=8,
         )
-    for label in ax.get_xticklabels():
-        label.set_rotation(18)
-        label.set_ha("right")
     for spine in ["top", "right"]:
         ax.spines[spine].set_visible(False)
 
-    draw_projection(axes[1], "random_frozen_backbone", "Random frozen features")
-    draw_projection(axes[2], "ssl_baseline", "SSL encoder features")
+    for axis, method in zip(axes[1:], METHODS):
+        draw_projection(axis, method["experiment"], method["projection_title"])
 
     handles = [
         plt.Line2D(
@@ -207,9 +240,12 @@ def make_projection_and_accuracy_plot(accuracy_summary: pd.DataFrame) -> None:
     )
 
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIG_DIR / "random_vs_ssl_projection_and_accuracy.pdf", bbox_inches="tight")
     fig.savefig(
-        FIG_DIR / "random_vs_ssl_projection_and_accuracy.png",
+        FIG_DIR / "random_ssl_sl_projection_and_accuracy.pdf",
+        bbox_inches="tight",
+    )
+    fig.savefig(
+        FIG_DIR / "random_ssl_sl_projection_and_accuracy.png",
         dpi=200,
         bbox_inches="tight",
     )
@@ -222,67 +258,41 @@ def make_class_stability_plot(per_class: pd.DataFrame) -> None:
     ).sort_values("random_rank")
     y_positions = range(len(ordered))
 
-    random_std = ordered["random_accuracy"].std(ddof=0)
-    ssl_std = ordered["ssl_accuracy"].std(ddof=0)
-    random_range = ordered["random_accuracy"].max() - ordered["random_accuracy"].min()
-    ssl_range = ordered["ssl_accuracy"].max() - ordered["ssl_accuracy"].min()
-
-    fig, ax = plt.subplots(figsize=(7.2, 3.2), constrained_layout=True)
+    fig, ax = plt.subplots(figsize=(7.2, 3.35), constrained_layout=True)
     for y, row in zip(y_positions, ordered.itertuples(index=False)):
+        values = [getattr(row, method["column"]) for method in METHODS]
         ax.plot(
-            [row.random_accuracy, row.ssl_accuracy],
+            [min(values), max(values)],
             [y, y],
             color="#C7C7C7",
             linewidth=1.1,
             zorder=1,
         )
-    ax.scatter(
-        ordered["random_accuracy"],
-        y_positions,
-        color="#9E9E9E",
-        s=34,
-        label="Random frozen",
-        zorder=2,
-    )
-    ax.scatter(
-        ordered["ssl_accuracy"],
-        y_positions,
-        color="#4C78A8",
-        s=34,
-        label="SSL encoder",
-        zorder=3,
-    )
+    for zorder, method in enumerate(METHODS, start=2):
+        ax.scatter(
+            ordered[method["column"]],
+            y_positions,
+            color=method["color"],
+            s=34,
+            label=method["label"],
+            zorder=zorder,
+        )
 
     ax.set_yticks(list(y_positions))
     ax.set_yticklabels(ordered["class_name"])
     ax.set_xlim(0, 100)
-    ax.set_xlabel("Per-class linear-probe accuracy (%)")
-    ax.set_title("Random features are less stable across classes")
+    ax.set_xlabel("Per-class test accuracy (%)")
+    ax.set_title("Random features are far from SL")
     ax.grid(axis="x", color="#D9D9D9", linewidth=0.6)
     ax.set_axisbelow(True)
-    ax.legend(frameon=False, loc="lower right")
-
-    ax.text(
-        2,
-        len(ordered) - 0.25,
-        f"Random std. {random_std:.2f}, range {random_range:.2f}",
-        color="#555555",
-        va="top",
-    )
-    ax.text(
-        52,
-        len(ordered) - 0.25,
-        f"SSL std. {ssl_std:.2f}, range {ssl_range:.2f}",
-        color="#2F5F93",
-        va="top",
-    )
+    ax.legend(frameon=False, loc="upper left")
 
     for spine in ["top", "right"]:
         ax.spines[spine].set_visible(False)
 
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIG_DIR / "random_vs_ssl_class_stability.pdf")
-    fig.savefig(FIG_DIR / "random_vs_ssl_class_stability.png", dpi=200)
+    fig.savefig(FIG_DIR / "random_ssl_sl_class_stability.pdf")
+    fig.savefig(FIG_DIR / "random_ssl_sl_class_stability.png", dpi=200)
     plt.close(fig)
 
 

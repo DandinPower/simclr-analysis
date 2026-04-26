@@ -197,32 +197,34 @@ Another important observation is shown in Figure~\ref{fig:ssl_encoder_probe_gain
 
 \begin{table}[htbp]
   \centering
-  \caption{Random frozen backbone lower bound compared with the SSL encoder. The class standard deviation and class range are computed from per-class CIFAR-10 accuracy.}
+  \caption{Random frozen backbone lower bound compared with the SSL encoder and supervised learning. The gap to SL is measured in percentage points. The class standard deviation and class range are computed from per-class CIFAR-10 accuracy.}
   \label{tab:random_frozen_summary}
   \input{../report_helper/tables/random_frozen_summary.tex}
 \end{table}
 
+This experiment uses a randomly initialized ResNet-18 encoder and freezes it before training the linear probe. The motivation is to check whether the linear probe itself can explain the good SSL result. If the probe is doing most of the work, then a random frozen encoder should still give strong accuracy. I also compare the result with the supervised model, because SL gives the upper reference for a ResNet-18 trained directly with CIFAR-10 labels. I expected the random backbone to be better than pure chance because convolution and pooling still give some image structure, but it should be much worse than both SSL and SL because it has not learned useful invariances from the data.
+
+The result in Table~\ref{tab:random_frozen_summary} and Figure~\ref{fig:random_projection_accuracy} shows that the random frozen backbone is a weak representation. Its linear probe reached only 40.85\% accuracy, while the SSL encoder reached 88.66\% and the supervised model reached 92.63\%. The random backbone is 51.78 percentage points below SL, but SSL is only 3.97 points below SL. This means SSL closes 92.3\% of the gap between random features and supervised features. The feature projection gives the reason visually. Random features form loose and mixed groups, while SSL features show much clearer class structure and are closer to the supervised feature space. This also supports the observation in Figure~\ref{fig:ssl_encoder_probe_gain}: the linear probe only improved the SSL kNN monitor by 0.76 percentage points, so the main classification ability came from the encoder representation instead of from the linear classifier.
+
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.94\linewidth]{../report_helper/figures/random_vs_ssl_projection_and_accuracy.pdf}
-  \caption{Overall accuracy and feature projection for random frozen features and SSL encoder features. The random encoder gives poor accuracy and weak class separation, while the SSL encoder produces a feature space that is much easier for a linear classifier to use.}
+  \includegraphics[width=0.9\textwidth]{../report_helper/figures/random_ssl_sl_projection_and_accuracy.pdf}
+  \caption{Overall accuracy and feature projection for random frozen features, SSL encoder features, and supervised features. The random encoder gives poor accuracy and weak class separation, while SSL moves the feature space close to the supervised model.}
   \label{fig:random_projection_accuracy}
 \end{figure}
 
-This experiment uses a randomly initialized ResNet-18 encoder and freezes it before training the linear probe. The motivation is to check whether the linear probe itself can explain the good SSL result. If the probe is doing most of the work, then a random frozen encoder should still give strong accuracy. I expected the random backbone to be better than pure chance because convolution and pooling still give some image structure, but it should be much worse than the SSL encoder because it has not learned useful invariances from the data.
-
-The result in Table~\ref{tab:random_frozen_summary} and Figure~\ref{fig:random_projection_accuracy} shows that the random frozen backbone is a weak representation. Its linear probe reached only 40.85\% accuracy, while the SSL encoder reached 88.66\%. The feature projection gives the reason visually. Random features form loose and mixed groups, while SSL features show clearer class structure. This also supports the observation in Figure~\ref{fig:ssl_encoder_probe_gain}: the linear probe only improved the SSL kNN monitor by 0.76 percentage points, so the main classification ability came from the encoder representation instead of from the linear classifier.
-
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.73\textwidth]{../report_helper/figures/random_vs_ssl_class_stability.pdf}
-  \caption{Per-class accuracy stability for the random frozen backbone and the SSL encoder. The random backbone has a much wider class-to-class spread, while SSL gives consistently stronger accuracy across CIFAR-10 classes.}
+  \includegraphics[width=0.7\textwidth]{../report_helper/figures/random_ssl_sl_class_stability.pdf}
+  \caption{Per-class accuracy stability for the random frozen backbone, the SSL encoder, and supervised learning. The random backbone has a much wider class-to-class spread, while SSL is close to SL across most CIFAR-10 classes.}
   \label{fig:random_class_stability}
 \end{figure}
 
-The second insight is that the random backbone is not only weaker, but also much less stable across classes. Figure~\ref{fig:random_class_stability} shows that the random encoder depends strongly on the class. Bird accuracy is only 13.8\%, while ship accuracy is 56.7\%. In contrast, the SSL encoder ranges from 76.4\% on cat to 96.1\% on automobile. The random backbone has a per-class standard deviation of 12.12 and a range of 42.90 points, compared with 6.96 and 19.70 points for SSL. This means SSL does not just raise the average accuracy. It also makes the representation more reliable across different visual categories.
+The second insight is that the random backbone is not only weaker, but also much less stable across classes. Figure~\ref{fig:random_class_stability} shows that the random encoder depends strongly on the class. Bird accuracy is only 13.8\%, while ship accuracy is 56.7\%. In contrast, the SSL encoder ranges from 76.4\% on cat to 96.1\% on automobile, and SL ranges from 86.0\% on cat to 96.3\% on automobile. The random backbone has a per-class standard deviation of 12.12 and a range of 42.90 points. SSL reduces these values to 6.96 and 19.70 points, and SL reduces them further to 3.61 and 10.30 points. This means SSL does not just raise the average accuracy. It also makes the representation much more reliable across different visual categories, even though supervised end-to-end training still gives the most stable result.
 
 \subsection{Ablation: Types and strengths of augmentation}
+
+This ablation studies which augmentation choice has the strongest effect on SimCLR representation quality. The motivation is that SSL does not receive class labels, so the augmentation pipeline partly defines what the model should treat as the same image. I expected crop and flip to teach spatial invariance, color jitter and grayscale to stop the model from using simple color matching shortcuts, and Gaussian blur to have a smaller effect because CIFAR-10 images are already small and low resolution.
 
 \begin{table}[htbp]
   \centering
@@ -233,12 +235,10 @@ The second insight is that the random backbone is not only weaker, but also much
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.94\linewidth]{../report_helper/figures/augmentation_quality_overview.pdf}
+  \includegraphics[width=0.73\textwidth]{../report_helper/figures/augmentation_quality_overview.pdf}
   \caption{Augmentation quality overview. The left panel ranks final linear-probe accuracy, and the right panel shows kNN monitor accuracy during SSL pretraining. Removing color and grayscale causes the large quality drop, while removing blur alone has little effect.}
   \label{fig:augmentation_quality_overview}
 \end{figure}
-
-This ablation studies which augmentation choice has the strongest effect on SimCLR representation quality. The motivation is that SSL does not receive class labels, so the augmentation pipeline partly defines what the model should treat as the same image. I expected crop and flip to teach spatial invariance, color jitter and grayscale to stop the model from using simple color matching shortcuts, and Gaussian blur to have a smaller effect because CIFAR-10 images are already small and low resolution.
 
 The result in Table~\ref{tab:augmentation_summary} and Figure~\ref{fig:augmentation_quality_overview} shows that appearance augmentation matters much more than Gaussian blur. Removing Gaussian blur changed the linear-probe accuracy from 88.66\% to 88.63\%, which is almost no change. Weakening the color jitter improved the best kNN monitor accuracy from 87.90\% to 88.58\% and improved the final linear probe from 88.66\% to 89.30\%. This suggests that the default color jitter was slightly too strong for \texttt{32x32} CIFAR-10 images. In contrast, using only crop and horizontal flip dropped the linear-probe accuracy to 66.66\%. Since the no-blur setting stayed almost equal to the full setting, most of this drop should come from removing color jitter and grayscale rather than from removing blur.
 

@@ -1,0 +1,3637 @@
+Directory structure:
+`-- simclr_analysis/
+    |-- __init__.py
+    |-- config.py
+    |-- data/
+    |   |-- __init__.py
+    |   |-- cifar10.py
+    |   |-- common.py
+    |   |-- stl10.py
+    |   `-- transfer.py
+    |-- evaluation/
+    |   |-- __init__.py
+    |   |-- classification.py
+    |   |-- features.py
+    |   |-- knn.py
+    |   `-- linear_probe.py
+    |-- losses/
+    |   |-- __init__.py
+    |   `-- contrastive.py
+    |-- models/
+    |   |-- __init__.py
+    |   |-- classifier.py
+    |   |-- resnet.py
+    |   `-- simclr.py
+    |-- recipes/
+    |   |-- __init__.py
+    |   |-- run_experiment.py
+    |   `-- suite.py
+    |-- reporting/
+    |   |-- __init__.py
+    |   |-- markdown.py
+    |   `-- plots.py
+    |-- trainers/
+    |   |-- __init__.py
+    |   |-- ssl.py
+    |   `-- supervised.py
+    `-- utils/
+        |-- __init__.py
+        |-- io.py
+        `-- repro.py
+
+================================================
+FILE: __init__.py
+================================================
+"""Training utilities and recipes for the SimCLR course project."""
+
+__all__ = ["__version__"]
+
+__version__ = "0.1.0"
+
+
+
+================================================
+FILE: config.py
+================================================
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+import json
+from pathlib import Path
+
+REPRESENTATION_SOURCES = ("encoder", "projector")
+
+
+def validate_representation_source(source: str) -> str:
+    if source not in REPRESENTATION_SOURCES:
+        options = ", ".join(REPRESENTATION_SOURCES)
+        raise ValueError(f"representation_source must be one of: {options}")
+    return source
+
+
+@dataclass(slots=True)
+class AugmentationConfig:
+    crop_min_scale: float = 0.2
+    horizontal_flip_probability: float = 0.5
+    color_jitter_brightness: float = 0.8
+    color_jitter_contrast: float = 0.8
+    color_jitter_saturation: float = 0.8
+    color_jitter_hue: float = 0.2
+    color_jitter_probability: float = 0.8
+    grayscale_probability: float = 0.2
+    gaussian_blur_probability: float = 0.5
+    use_color_jitter: bool = True
+    use_grayscale: bool = True
+    use_gaussian_blur: bool = True
+
+
+@dataclass(slots=True)
+class DataConfig:
+    dataset_name: str = "cifar10"
+    data_dir: str = "data"
+    batch_size: int = 512
+    num_workers: int = 4
+    image_size: int = 32
+    download: bool = True
+    augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
+
+
+@dataclass(slots=True)
+class SSLConfig:
+    epochs: int = 200
+    learning_rate: float = 3e-4
+    weight_decay: float = 1e-6
+    temperature: float = 0.5
+    projector_hidden_dim: int = 512
+    projection_dim: int = 128
+    knn_k: int = 20
+    knn_every: int = 5
+    use_projector: bool = True
+
+
+@dataclass(slots=True)
+class LinearProbeConfig:
+    epochs: int = 100
+    learning_rate: float = 1e-3
+    weight_decay: float = 1e-6
+    batch_size: int = 512
+    representation_source: str = "encoder"
+
+    def __post_init__(self) -> None:
+        validate_representation_source(self.representation_source)
+
+
+@dataclass(slots=True)
+class SupervisedConfig:
+    epochs: int = 200
+    learning_rate: float = 3e-4
+    weight_decay: float = 1e-6
+
+
+@dataclass(slots=True)
+class TransferConfig:
+    dataset_name: str = "stl10"
+    data_dir: str = "data"
+    batch_size: int = 512
+    num_workers: int = 4
+    image_size: int = 32
+    download: bool = True
+
+
+@dataclass(slots=True)
+class ReportConfig:
+    embedding_max_samples: int = 2000
+    embedding_seed: int = 42
+    augmentation_preview_samples: int = 6
+
+
+@dataclass(slots=True)
+class RuntimeConfig:
+    output_dir: str = "outputs/ssl_resnet18"
+    device: str = "cuda"
+    seed: int = 42
+
+
+@dataclass(slots=True)
+class RecipeConfig:
+    data: DataConfig = field(default_factory=DataConfig)
+    ssl: SSLConfig = field(default_factory=SSLConfig)
+    linear_probe: LinearProbeConfig = field(default_factory=LinearProbeConfig)
+    supervised: SupervisedConfig = field(default_factory=SupervisedConfig)
+    transfer: TransferConfig = field(default_factory=TransferConfig)
+    report: ReportConfig = field(default_factory=ReportConfig)
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+    def save(self, path: str | Path) -> None:
+        destination = Path(path)
+        destination.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+
+@dataclass(slots=True)
+class ExperimentSpec:
+    name: str
+    experiment_type: str
+    description: str
+    objective: str
+    data: DataConfig = field(default_factory=DataConfig)
+    ssl: SSLConfig = field(default_factory=SSLConfig)
+    linear_probe: LinearProbeConfig = field(default_factory=LinearProbeConfig)
+    supervised: SupervisedConfig = field(default_factory=SupervisedConfig)
+    transfer: TransferConfig = field(default_factory=TransferConfig)
+    report: ReportConfig = field(default_factory=ReportConfig)
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+    dependencies: tuple[str, ...] = ()
+    comparison_targets: tuple[str, ...] = ()
+    pretrained_experiment: str | None = None
+    pretrained_checkpoint: str | None = None
+    evaluation_representation_source: str = "encoder"
+    notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_representation_source(self.evaluation_representation_source)
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+    def save(self, path: str | Path) -> None:
+        destination = Path(path)
+        destination.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+
+SSLResNet18RecipeConfig = RecipeConfig
+
+
+
+================================================
+FILE: data/__init__.py
+================================================
+from simclr_analysis.data.cifar10 import (
+    CIFAR10_CLASS_NAMES,
+    CIFAR10_MEAN,
+    CIFAR10_STD,
+    TwoCropsTransform,
+    build_cifar10_dataloaders,
+    build_cifar10_supervised_dataloaders,
+    build_eval_transform,
+    build_ssl_transform,
+    build_supervised_train_transform,
+)
+from simclr_analysis.data.common import ClassificationDataLoaders, SSLDataLoaders
+from simclr_analysis.data.stl10 import (
+    STL10_CLASS_NAMES,
+    STL10_MEAN,
+    STL10_STD,
+    build_stl10_dataloaders,
+    build_stl10_transform,
+)
+from simclr_analysis.data.transfer import (
+    FLOWERS102_CLASS_NAMES,
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    build_flowers102_dataloaders,
+    build_food101_dataloaders,
+    build_image_transfer_transform,
+    build_transfer_dataloaders,
+    normalize_transfer_dataset_name,
+    transfer_dataset_key,
+)
+
+__all__ = [
+    "CIFAR10_CLASS_NAMES",
+    "CIFAR10_MEAN",
+    "CIFAR10_STD",
+    "ClassificationDataLoaders",
+    "FLOWERS102_CLASS_NAMES",
+    "IMAGENET_MEAN",
+    "IMAGENET_STD",
+    "SSLDataLoaders",
+    "STL10_CLASS_NAMES",
+    "STL10_MEAN",
+    "STL10_STD",
+    "TwoCropsTransform",
+    "build_cifar10_dataloaders",
+    "build_cifar10_supervised_dataloaders",
+    "build_eval_transform",
+    "build_flowers102_dataloaders",
+    "build_food101_dataloaders",
+    "build_image_transfer_transform",
+    "build_ssl_transform",
+    "build_stl10_dataloaders",
+    "build_stl10_transform",
+    "build_supervised_train_transform",
+    "build_transfer_dataloaders",
+    "normalize_transfer_dataset_name",
+    "transfer_dataset_key",
+]
+
+
+
+================================================
+FILE: data/cifar10.py
+================================================
+from __future__ import annotations
+
+from torchvision import datasets, transforms
+import torch
+from torch.utils.data import DataLoader
+
+from simclr_analysis.config import AugmentationConfig, DataConfig
+from simclr_analysis.data.common import ClassificationDataLoaders, SSLDataLoaders
+from simclr_analysis.utils import seed_worker
+
+CIFAR10_CLASS_NAMES = (
+    "airplane",
+    "automobile",
+    "bird",
+    "cat",
+    "deer",
+    "dog",
+    "frog",
+    "horse",
+    "ship",
+    "truck",
+)
+CIFAR10_MEAN = (0.4914, 0.4822, 0.4465)
+CIFAR10_STD = (0.2470, 0.2435, 0.2616)
+
+
+class TwoCropsTransform:
+    def __init__(self, base_transform: transforms.Compose) -> None:
+        self.base_transform = base_transform
+
+    def __call__(self, image):
+        return self.base_transform(image), self.base_transform(image)
+
+
+def _gaussian_blur_kernel_size(image_size: int) -> int:
+    kernel_size = max(3, int(round(image_size * 0.1)))
+    if kernel_size % 2 == 0:
+        kernel_size += 1
+    return kernel_size
+
+
+def _build_common_loader_kwargs(config: DataConfig, device_type: str) -> dict[str, object]:
+    return {
+        "batch_size": config.batch_size,
+        "num_workers": config.num_workers,
+        "pin_memory": device_type == "cuda",
+        "persistent_workers": config.num_workers > 0,
+        "worker_init_fn": seed_worker,
+    }
+
+
+def build_ssl_transform(
+    image_size: int,
+    augmentation: AugmentationConfig,
+) -> transforms.Compose:
+    steps: list[object] = [
+        transforms.RandomResizedCrop(size=image_size, scale=(augmentation.crop_min_scale, 1.0)),
+        transforms.RandomHorizontalFlip(p=augmentation.horizontal_flip_probability),
+    ]
+    if augmentation.use_color_jitter:
+        color_jitter = transforms.ColorJitter(
+            brightness=augmentation.color_jitter_brightness,
+            contrast=augmentation.color_jitter_contrast,
+            saturation=augmentation.color_jitter_saturation,
+            hue=augmentation.color_jitter_hue,
+        )
+        steps.append(
+            transforms.RandomApply(
+                [color_jitter],
+                p=augmentation.color_jitter_probability,
+            )
+        )
+    if augmentation.use_grayscale:
+        steps.append(transforms.RandomGrayscale(p=augmentation.grayscale_probability))
+    if augmentation.use_gaussian_blur:
+        blur = transforms.GaussianBlur(
+            kernel_size=_gaussian_blur_kernel_size(image_size),
+            sigma=(0.1, 2.0),
+        )
+        steps.append(transforms.RandomApply([blur], p=augmentation.gaussian_blur_probability))
+    steps.extend(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+    return transforms.Compose(steps)
+
+
+def build_supervised_train_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.RandomCrop(size=image_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+
+
+def build_eval_transform() -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+
+
+def build_cifar10_dataloaders(
+    config: DataConfig,
+    seed: int,
+    device_type: str,
+) -> SSLDataLoaders:
+    ssl_transform = build_ssl_transform(config.image_size, config.augmentation)
+    eval_transform = build_eval_transform()
+    common_loader_kwargs = _build_common_loader_kwargs(config, device_type)
+
+    ssl_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=TwoCropsTransform(ssl_transform),
+        download=config.download,
+    )
+    train_eval_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=eval_transform,
+        download=config.download,
+    )
+    test_eval_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=False,
+        transform=eval_transform,
+        download=config.download,
+    )
+
+    train_generator = torch.Generator()
+    train_generator.manual_seed(seed)
+
+    ssl_train_loader = DataLoader(
+        ssl_dataset,
+        shuffle=True,
+        drop_last=True,
+        generator=train_generator,
+        **common_loader_kwargs,
+    )
+    train_eval_loader = DataLoader(
+        train_eval_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+    test_eval_loader = DataLoader(
+        test_eval_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+
+    return SSLDataLoaders(
+        ssl_train=ssl_train_loader,
+        train_eval=train_eval_loader,
+        test_eval=test_eval_loader,
+        num_classes=len(CIFAR10_CLASS_NAMES),
+        class_names=CIFAR10_CLASS_NAMES,
+        dataset_name="cifar10",
+    )
+
+
+def build_cifar10_supervised_dataloaders(
+    config: DataConfig,
+    seed: int,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    del seed
+
+    train_transform = build_supervised_train_transform(config.image_size)
+    eval_transform = build_eval_transform()
+    common_loader_kwargs = _build_common_loader_kwargs(config, device_type)
+
+    train_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=train_transform,
+        download=config.download,
+    )
+    test_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=False,
+        transform=eval_transform,
+        download=config.download,
+    )
+
+    train_loader = DataLoader(
+        train_dataset,
+        shuffle=True,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+    test_loader = DataLoader(
+        test_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+
+    return ClassificationDataLoaders(
+        train=train_loader,
+        test=test_loader,
+        num_classes=len(CIFAR10_CLASS_NAMES),
+        class_names=CIFAR10_CLASS_NAMES,
+        dataset_name="cifar10",
+    )
+
+
+
+================================================
+FILE: data/common.py
+================================================
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from torch.utils.data import DataLoader
+
+
+@dataclass(slots=True)
+class SSLDataLoaders:
+    ssl_train: DataLoader
+    train_eval: DataLoader
+    test_eval: DataLoader
+    num_classes: int
+    class_names: tuple[str, ...]
+    dataset_name: str
+
+
+@dataclass(slots=True)
+class ClassificationDataLoaders:
+    train: DataLoader
+    test: DataLoader
+    num_classes: int
+    class_names: tuple[str, ...]
+    dataset_name: str
+
+
+
+================================================
+FILE: data/stl10.py
+================================================
+from __future__ import annotations
+
+from torchvision import datasets, transforms
+from torch.utils.data import DataLoader
+
+from simclr_analysis.config import TransferConfig
+from simclr_analysis.data.common import ClassificationDataLoaders
+from simclr_analysis.utils import seed_worker
+
+STL10_CLASS_NAMES = (
+    "airplane",
+    "bird",
+    "car",
+    "cat",
+    "deer",
+    "dog",
+    "horse",
+    "monkey",
+    "ship",
+    "truck",
+)
+STL10_MEAN = (0.4467, 0.4398, 0.4066)
+STL10_STD = (0.2603, 0.2566, 0.2713)
+
+
+def build_stl10_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(STL10_MEAN, STL10_STD),
+        ]
+    )
+
+
+def build_stl10_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_stl10_transform(config.image_size)
+    common_loader_kwargs = {
+        "batch_size": config.batch_size,
+        "num_workers": config.num_workers,
+        "pin_memory": device_type == "cuda",
+        "persistent_workers": config.num_workers > 0,
+        "worker_init_fn": seed_worker,
+    }
+
+    train_dataset = datasets.STL10(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.STL10(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=config.batch_size,
+        shuffle=True,
+        drop_last=False,
+        **{key: value for key, value in common_loader_kwargs.items() if key != "batch_size"},
+    )
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=config.batch_size,
+        shuffle=False,
+        drop_last=False,
+        **{key: value for key, value in common_loader_kwargs.items() if key != "batch_size"},
+    )
+
+    return ClassificationDataLoaders(
+        train=train_loader,
+        test=test_loader,
+        num_classes=len(STL10_CLASS_NAMES),
+        class_names=STL10_CLASS_NAMES,
+        dataset_name="stl10",
+    )
+
+
+
+================================================
+FILE: data/transfer.py
+================================================
+from __future__ import annotations
+
+from torch.utils.data import ConcatDataset, DataLoader
+from torchvision import datasets, transforms
+
+from simclr_analysis.config import TransferConfig
+from simclr_analysis.data.common import ClassificationDataLoaders
+from simclr_analysis.data.stl10 import build_stl10_dataloaders
+from simclr_analysis.utils import seed_worker
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+FLOWERS102_CLASS_NAMES = tuple(f"flower_{index:03d}" for index in range(102))
+
+
+def normalize_transfer_dataset_name(dataset_name: str) -> str:
+    normalized = dataset_name.lower().replace("-", "").replace("_", "")
+    aliases = {
+        "stl10": "stl10",
+        "flowers102": "flowers102",
+        "flower102": "flowers102",
+        "food101": "food101",
+    }
+    if normalized not in aliases:
+        options = ", ".join(sorted(set(aliases.values())))
+        raise ValueError(f"unsupported transfer dataset '{dataset_name}'. Expected one of: {options}")
+    return aliases[normalized]
+
+
+def transfer_dataset_key(dataset_name: str) -> str:
+    return normalize_transfer_dataset_name(dataset_name)
+
+
+def build_image_transfer_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+        ]
+    )
+
+
+def build_transfer_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    dataset_name = normalize_transfer_dataset_name(config.dataset_name)
+    if dataset_name == "stl10":
+        return build_stl10_dataloaders(config, device_type=device_type)
+    if dataset_name == "flowers102":
+        return build_flowers102_dataloaders(config, device_type=device_type)
+    if dataset_name == "food101":
+        return build_food101_dataloaders(config, device_type=device_type)
+    raise AssertionError(f"unhandled transfer dataset: {dataset_name}")
+
+
+def build_flowers102_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_image_transfer_transform(config.image_size)
+    train_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    val_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="val",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+    return ClassificationDataLoaders(
+        train=_build_loader(ConcatDataset([train_dataset, val_dataset]), config, device_type, shuffle=True),
+        test=_build_loader(test_dataset, config, device_type, shuffle=False),
+        num_classes=len(FLOWERS102_CLASS_NAMES),
+        class_names=FLOWERS102_CLASS_NAMES,
+        dataset_name="flowers102",
+    )
+
+
+def build_food101_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_image_transfer_transform(config.image_size)
+    train_dataset = datasets.Food101(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.Food101(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+    class_names = tuple(getattr(train_dataset, "classes", tuple(str(index) for index in range(101))))
+    return ClassificationDataLoaders(
+        train=_build_loader(train_dataset, config, device_type, shuffle=True),
+        test=_build_loader(test_dataset, config, device_type, shuffle=False),
+        num_classes=len(class_names),
+        class_names=class_names,
+        dataset_name="food101",
+    )
+
+
+def _build_loader(dataset, config: TransferConfig, device_type: str, *, shuffle: bool) -> DataLoader:
+    return DataLoader(
+        dataset,
+        batch_size=config.batch_size,
+        shuffle=shuffle,
+        drop_last=False,
+        num_workers=config.num_workers,
+        pin_memory=device_type == "cuda",
+        persistent_workers=config.num_workers > 0,
+        worker_init_fn=seed_worker,
+    )
+
+
+
+================================================
+FILE: evaluation/__init__.py
+================================================
+from simclr_analysis.evaluation.classification import (
+    compute_confusion_matrix,
+    compute_per_class_metrics,
+    evaluate_classifier,
+)
+from simclr_analysis.evaluation.features import (
+    RepresentationExtractor,
+    extract_features,
+    infer_representation_dim,
+    project_features_to_2d,
+    sample_feature_indices,
+)
+from simclr_analysis.evaluation.knn import compute_knn_accuracy
+from simclr_analysis.evaluation.linear_probe import train_linear_probe
+
+__all__ = [
+    "RepresentationExtractor",
+    "compute_confusion_matrix",
+    "compute_knn_accuracy",
+    "compute_per_class_metrics",
+    "evaluate_classifier",
+    "extract_features",
+    "infer_representation_dim",
+    "project_features_to_2d",
+    "sample_feature_indices",
+    "train_linear_probe",
+]
+
+
+
+================================================
+FILE: evaluation/classification.py
+================================================
+from __future__ import annotations
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+
+
+@torch.no_grad()
+def evaluate_classifier(
+    classifier: nn.Module,
+    loader: DataLoader,
+    device: torch.device,
+    *,
+    criterion: nn.Module | None = None,
+) -> dict[str, object]:
+    classifier.eval()
+    total_correct = 0
+    total_examples = 0
+    total_loss = 0.0
+    all_predictions = []
+    all_targets = []
+
+    for features, targets in loader:
+        features = features.to(device, non_blocking=device.type == "cuda")
+        targets = targets.to(device, non_blocking=device.type == "cuda")
+        logits = classifier(features)
+        if criterion is not None:
+            total_loss += float(criterion(logits, targets).item()) * int(targets.size(0))
+        predictions = logits.argmax(dim=1)
+        total_correct += int((predictions == targets).sum().item())
+        total_examples += int(targets.size(0))
+        all_predictions.append(predictions.cpu())
+        all_targets.append(targets.cpu())
+
+    average_loss = None
+    if criterion is not None and total_examples:
+        average_loss = total_loss / total_examples
+    return {
+        "accuracy": 100.0 * total_correct / total_examples,
+        "average_loss": average_loss,
+        "predictions": torch.cat(all_predictions, dim=0),
+        "targets": torch.cat(all_targets, dim=0),
+    }
+
+
+def compute_confusion_matrix(
+    predictions: torch.Tensor,
+    targets: torch.Tensor,
+    num_classes: int,
+) -> torch.Tensor:
+    confusion = torch.zeros(num_classes, num_classes, dtype=torch.int64)
+    for predicted, target in zip(predictions.tolist(), targets.tolist(), strict=True):
+        confusion[target, predicted] += 1
+    return confusion
+
+
+def compute_per_class_metrics(
+    confusion_matrix: torch.Tensor,
+    class_names: tuple[str, ...],
+) -> list[dict[str, object]]:
+    rows = []
+    for class_index, class_name in enumerate(class_names):
+        true_positives = int(confusion_matrix[class_index, class_index].item())
+        total_examples = int(confusion_matrix[class_index].sum().item())
+        accuracy = 0.0 if total_examples == 0 else 100.0 * true_positives / total_examples
+        rows.append(
+            {
+                "class_index": class_index,
+                "class_name": class_name,
+                "correct": true_positives,
+                "total": total_examples,
+                "accuracy": accuracy,
+            }
+        )
+    return rows
+
+
+
+================================================
+FILE: evaluation/features.py
+================================================
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+from tqdm.auto import tqdm
+
+from simclr_analysis.config import validate_representation_source
+
+
+class RepresentationExtractor(nn.Module):
+    def __init__(self, model_or_encoder, representation_source: str) -> None:
+        super().__init__()
+        self.model_or_encoder = model_or_encoder
+        self.representation_source = validate_representation_source(representation_source)
+
+    def forward(self, images):
+        model = self.model_or_encoder
+        if hasattr(model, "get_representations"):
+            return model.get_representations(images, source=self.representation_source)
+        if self.representation_source != "encoder":
+            raise ValueError(
+                "projector representations require a model that exposes get_representations()."
+            )
+        if hasattr(model, "encoder") and not _is_encoder_like(model):
+            return model.encoder(images)
+        return model(images)
+
+
+def _is_encoder_like(module) -> bool:
+    return hasattr(module, "output_dim") and not hasattr(module, "classifier")
+
+
+def infer_representation_dim(model_or_encoder, representation_source: str) -> int:
+    source = validate_representation_source(representation_source)
+    if source == "encoder":
+        if hasattr(model_or_encoder, "feature_dim"):
+            return int(model_or_encoder.feature_dim)
+        if hasattr(model_or_encoder, "output_dim"):
+            return int(model_or_encoder.output_dim)
+        if hasattr(model_or_encoder, "encoder") and hasattr(model_or_encoder.encoder, "output_dim"):
+            return int(model_or_encoder.encoder.output_dim)
+    if source == "projector":
+        if hasattr(model_or_encoder, "projection_dim"):
+            return int(model_or_encoder.projection_dim)
+        raise ValueError("projector representations require projection_dim on the model.")
+    raise ValueError("Unable to infer representation dimensionality.")
+
+
+@torch.no_grad()
+def extract_features(
+    model_or_encoder,
+    loader,
+    device: torch.device,
+    *,
+    normalize: bool,
+    description: str,
+    representation_source: str = "encoder",
+):
+    extractor = RepresentationExtractor(model_or_encoder, representation_source).to(device)
+    extractor.eval()
+    features = []
+    labels = []
+
+    for images, targets in tqdm(loader, desc=description, leave=False):
+        images = images.to(device, non_blocking=device.type == "cuda")
+        embeddings = extractor(images)
+        if normalize:
+            embeddings = F.normalize(embeddings, dim=1)
+        features.append(embeddings.cpu())
+        labels.append(targets.cpu())
+
+    return torch.cat(features, dim=0), torch.cat(labels, dim=0)
+
+
+def sample_feature_indices(num_examples: int, max_examples: int, seed: int) -> torch.Tensor:
+    if num_examples <= max_examples:
+        return torch.arange(num_examples)
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+    return torch.randperm(num_examples, generator=generator)[:max_examples]
+
+
+def project_features_to_2d(features: torch.Tensor) -> torch.Tensor:
+    if features.ndim != 2:
+        raise ValueError("features must be a 2D tensor.")
+    centered = features - features.mean(dim=0, keepdim=True)
+    if centered.size(0) == 1:
+        return torch.zeros(centered.size(0), 2, dtype=centered.dtype)
+    _, _, vh = torch.linalg.svd(centered, full_matrices=False)
+    components = vh[:2]
+    projected = centered @ components.T
+    if projected.size(1) == 1:
+        zeros = torch.zeros(projected.size(0), 1, dtype=projected.dtype)
+        projected = torch.cat([projected, zeros], dim=1)
+    return projected[:, :2]
+
+
+
+================================================
+FILE: evaluation/knn.py
+================================================
+from __future__ import annotations
+
+import torch
+from tqdm.auto import tqdm
+
+from simclr_analysis.evaluation.features import extract_features
+
+
+@torch.no_grad()
+def compute_knn_accuracy(
+    model_or_encoder,
+    train_loader,
+    test_loader,
+    device: torch.device,
+    k: int,
+    *,
+    chunk_size: int = 1024,
+    representation_source: str = "encoder",
+) -> float:
+    train_features, train_labels = extract_features(
+        model_or_encoder,
+        train_loader,
+        device,
+        normalize=True,
+        description="Extract train features",
+        representation_source=representation_source,
+    )
+    test_features, test_labels = extract_features(
+        model_or_encoder,
+        test_loader,
+        device,
+        normalize=True,
+        description="Extract test features",
+        representation_source=representation_source,
+    )
+
+    train_features = train_features.to(device)
+    train_labels = train_labels.to(device)
+    effective_k = min(k, train_features.size(0))
+    num_classes = int(train_labels.max().item() + 1)
+
+    total_correct = 0
+    total_examples = int(test_labels.size(0))
+    for start_index in tqdm(
+        range(0, total_examples, chunk_size),
+        desc="kNN evaluation",
+        leave=False,
+    ):
+        end_index = min(start_index + chunk_size, total_examples)
+        batch_features = test_features[start_index:end_index].to(device)
+        batch_labels = test_labels[start_index:end_index].to(device)
+
+        similarities = torch.matmul(batch_features, train_features.T)
+        neighbor_similarities, neighbor_indices = similarities.topk(effective_k, dim=1)
+        neighbor_labels = train_labels[neighbor_indices]
+
+        votes = torch.zeros(batch_features.size(0), num_classes, device=device)
+        votes.scatter_add_(
+            1,
+            neighbor_labels,
+            torch.ones_like(neighbor_labels, dtype=votes.dtype),
+        )
+
+        similarity_tiebreaker = torch.zeros_like(votes)
+        similarity_tiebreaker.scatter_add_(1, neighbor_labels, neighbor_similarities)
+        predictions = (votes * (effective_k + 1.0) + similarity_tiebreaker).argmax(dim=1)
+        total_correct += int((predictions == batch_labels).sum().item())
+
+    return 100.0 * total_correct / total_examples
+
+
+
+================================================
+FILE: evaluation/linear_probe.py
+================================================
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+from tqdm.auto import tqdm
+
+from simclr_analysis.config import LinearProbeConfig
+from simclr_analysis.evaluation.classification import (
+    compute_confusion_matrix,
+    compute_per_class_metrics,
+    evaluate_classifier,
+)
+from simclr_analysis.evaluation.features import extract_features, infer_representation_dim
+from simclr_analysis.utils import append_csv_row, save_checkpoint
+
+
+def train_linear_probe(
+    model_or_encoder,
+    train_loader,
+    test_loader,
+    config: LinearProbeConfig,
+    device: torch.device,
+    checkpoints_dir: Path,
+    *,
+    metrics_path: Path | None = None,
+    batch_loss_path: Path | None = None,
+    class_names: tuple[str, ...] | None = None,
+):
+    train_features, train_labels = extract_features(
+        model_or_encoder,
+        train_loader,
+        device,
+        normalize=False,
+        description="Cache probe train features",
+        representation_source=config.representation_source,
+    )
+    test_features, test_labels = extract_features(
+        model_or_encoder,
+        test_loader,
+        device,
+        normalize=False,
+        description="Cache probe test features",
+        representation_source=config.representation_source,
+    )
+
+    train_dataset = TensorDataset(train_features, train_labels)
+    test_dataset = TensorDataset(test_features, test_labels)
+
+    train_feature_loader = DataLoader(train_dataset, batch_size=config.batch_size, shuffle=True)
+    test_feature_loader = DataLoader(test_dataset, batch_size=config.batch_size, shuffle=False)
+
+    classifier = nn.Linear(
+        infer_representation_dim(model_or_encoder, config.representation_source),
+        int(train_labels.max().item() + 1),
+    ).to(device)
+    optimizer = torch.optim.Adam(
+        classifier.parameters(),
+        lr=config.learning_rate,
+        weight_decay=config.weight_decay,
+    )
+    criterion = nn.CrossEntropyLoss()
+
+    history = []
+    best_accuracy = -1.0
+    best_epoch = 0
+    best_state_dict = None
+    global_step = 0
+    for epoch in range(1, config.epochs + 1):
+        classifier.train()
+        total_loss = 0.0
+        total_examples = 0
+
+        progress_bar = tqdm(
+            train_feature_loader,
+            desc=f"Linear probe epoch {epoch}/{config.epochs}",
+            leave=False,
+        )
+        for batch_index, (features, targets) in enumerate(progress_bar, start=1):
+            features = features.to(device, non_blocking=device.type == "cuda")
+            targets = targets.to(device, non_blocking=device.type == "cuda")
+
+            optimizer.zero_grad(set_to_none=True)
+            logits = classifier(features)
+            loss = criterion(logits, targets)
+            loss.backward()
+            optimizer.step()
+
+            batch_size_current = int(targets.size(0))
+            total_loss += float(loss.item()) * batch_size_current
+            total_examples += batch_size_current
+            global_step += 1
+            progress_bar.set_postfix(loss=f"{loss.item():.4f}")
+
+            if batch_loss_path is not None:
+                append_csv_row(
+                    batch_loss_path,
+                    {
+                        "epoch": epoch,
+                        "batch": batch_index,
+                        "global_step": global_step,
+                        "loss": float(loss.item()),
+                    },
+                    fieldnames=["epoch", "batch", "global_step", "loss"],
+                )
+
+        evaluation = evaluate_classifier(
+            classifier,
+            test_feature_loader,
+            device,
+            criterion=criterion,
+        )
+        average_loss = total_loss / total_examples
+        test_accuracy = float(evaluation["accuracy"])
+        row = {
+            "epoch": epoch,
+            "linear_probe_loss": average_loss,
+            "linear_probe_test_loss": evaluation["average_loss"],
+            "linear_probe_test_accuracy": test_accuracy,
+        }
+        history.append(row)
+        if metrics_path is not None:
+            append_csv_row(
+                metrics_path,
+                row,
+                fieldnames=list(row.keys()),
+            )
+
+        if test_accuracy > best_accuracy:
+            best_accuracy = test_accuracy
+            best_epoch = epoch
+            best_state_dict = {key: value.detach().cpu() for key, value in classifier.state_dict().items()}
+            checkpoint_payload = {
+                "epoch": epoch,
+                "classifier_state_dict": best_state_dict,
+                "metrics": row,
+                "representation_source": config.representation_source,
+            }
+            if hasattr(model_or_encoder, "state_dict"):
+                checkpoint_payload["encoder_state_dict"] = model_or_encoder.state_dict()
+            save_checkpoint(
+                checkpoints_dir / "linear_probe_best.pt",
+                checkpoint_payload,
+            )
+
+    if best_state_dict is None:
+        raise RuntimeError("linear probe training did not produce a best checkpoint")
+    classifier.load_state_dict(best_state_dict)
+    final_evaluation = evaluate_classifier(classifier, test_feature_loader, device, criterion=criterion)
+    predictions = final_evaluation["predictions"]
+    targets = final_evaluation["targets"]
+    num_classes = classifier.out_features
+    default_class_names = tuple(str(index) for index in range(num_classes))
+    resolved_class_names = class_names or default_class_names
+    confusion_matrix = compute_confusion_matrix(predictions, targets, num_classes)
+    per_class_metrics = compute_per_class_metrics(confusion_matrix, resolved_class_names)
+
+    summary = {
+        "best_test_accuracy": best_accuracy,
+        "best_epoch": best_epoch,
+        "representation_source": config.representation_source,
+        "batch_size": config.batch_size,
+        "feature_dim": classifier.in_features,
+        "test_loss": final_evaluation["average_loss"],
+        "per_class_metrics": per_class_metrics,
+    }
+    evaluation_details = {
+        "predictions": predictions,
+        "targets": targets,
+        "confusion_matrix": confusion_matrix,
+        "per_class_metrics": per_class_metrics,
+        "train_features": train_features,
+        "train_labels": train_labels,
+        "test_features": test_features,
+        "test_labels": test_labels,
+    }
+    return history, summary, evaluation_details
+
+
+
+================================================
+FILE: losses/__init__.py
+================================================
+from simclr_analysis.losses.contrastive import NTXentLoss
+
+__all__ = ["NTXentLoss"]
+
+
+
+================================================
+FILE: losses/contrastive.py
+================================================
+from __future__ import annotations
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+
+class NTXentLoss(nn.Module):
+    def __init__(self, temperature: float) -> None:
+        super().__init__()
+        if temperature <= 0:
+            raise ValueError("temperature must be positive")
+        self.temperature = temperature
+
+    def forward(self, projections_a: torch.Tensor, projections_b: torch.Tensor) -> torch.Tensor:
+        if projections_a.shape != projections_b.shape:
+            raise ValueError("Both projection batches must have the same shape.")
+        if projections_a.size(0) < 2:
+            raise ValueError("NT-Xent loss requires a batch size of at least 2.")
+
+        batch_size = projections_a.size(0)
+        normalized_a = F.normalize(projections_a, dim=1)
+        normalized_b = F.normalize(projections_b, dim=1)
+        normalized = torch.cat([normalized_a, normalized_b], dim=0)
+
+        logits = torch.matmul(normalized, normalized.T) / self.temperature
+        logits = logits.masked_fill(
+            torch.eye(2 * batch_size, device=logits.device, dtype=torch.bool),
+            float("-inf"),
+        )
+
+        targets = torch.cat(
+            [
+                torch.arange(batch_size, 2 * batch_size, device=logits.device),
+                torch.arange(0, batch_size, device=logits.device),
+            ]
+        )
+        return F.cross_entropy(logits, targets)
+
+
+
+================================================
+FILE: models/__init__.py
+================================================
+from simclr_analysis.models.classifier import SupervisedClassifier
+from simclr_analysis.models.resnet import CIFARResNet18Encoder
+from simclr_analysis.models.simclr import ProjectionHead, SimCLRModel
+
+__all__ = ["CIFARResNet18Encoder", "ProjectionHead", "SimCLRModel", "SupervisedClassifier"]
+
+
+
+================================================
+FILE: models/classifier.py
+================================================
+from __future__ import annotations
+
+from torch import nn
+
+
+class SupervisedClassifier(nn.Module):
+    def __init__(self, encoder: nn.Module, num_classes: int) -> None:
+        super().__init__()
+        self.encoder = encoder
+        self.feature_dim = int(getattr(encoder, "output_dim"))
+        self.classifier = nn.Linear(self.feature_dim, num_classes)
+
+    def forward(self, images):
+        representations = self.encoder(images)
+        logits = self.classifier(representations)
+        return logits
+
+
+
+================================================
+FILE: models/resnet.py
+================================================
+from __future__ import annotations
+
+from torch import nn
+from torchvision.models import resnet18
+
+
+class CIFARResNet18Encoder(nn.Module):
+    output_dim = 512
+
+    def __init__(self) -> None:
+        super().__init__()
+        backbone = resnet18(weights=None)
+        backbone.conv1 = nn.Conv2d(
+            in_channels=3,
+            out_channels=64,
+            kernel_size=3,
+            stride=1,
+            padding=1,
+            bias=False,
+        )
+        backbone.maxpool = nn.Identity()
+        backbone.fc = nn.Identity()
+        self.backbone = backbone
+
+    def forward(self, images):
+        return self.backbone(images)
+
+
+
+================================================
+FILE: models/simclr.py
+================================================
+from __future__ import annotations
+
+from torch import nn
+
+from simclr_analysis.config import validate_representation_source
+
+
+class ProjectionHead(nn.Module):
+    def __init__(self, input_dim: int, hidden_dim: int, output_dim: int) -> None:
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(hidden_dim, output_dim),
+        )
+
+    def forward(self, representations):
+        return self.layers(representations)
+
+
+class SimCLRModel(nn.Module):
+    def __init__(
+        self,
+        encoder: nn.Module,
+        hidden_dim: int,
+        projection_dim: int,
+        *,
+        use_projector: bool = True,
+    ) -> None:
+        super().__init__()
+        self.encoder = encoder
+        self.feature_dim = int(getattr(encoder, "output_dim"))
+        self.projector = None
+        self.projection_dim = self.feature_dim
+        if use_projector:
+            self.projector = ProjectionHead(self.feature_dim, hidden_dim, projection_dim)
+            self.projection_dim = projection_dim
+
+    def encode(self, images):
+        return self.encoder(images)
+
+    def project(self, representations):
+        if self.projector is None:
+            return representations
+        return self.projector(representations)
+
+    def get_representations(self, images, source: str = "encoder"):
+        validate_representation_source(source)
+        representations = self.encode(images)
+        if source == "encoder":
+            return representations
+        if self.projector is None:
+            raise ValueError("projector representations were requested, but the model has no projector.")
+        return self.project(representations)
+
+    def forward(self, images):
+        representations = self.encode(images)
+        projections = self.project(representations)
+        return representations, projections
+
+
+
+================================================
+FILE: recipes/__init__.py
+================================================
+"""Recipe entry points and suite orchestration helpers."""
+
+
+
+================================================
+FILE: recipes/run_experiment.py
+================================================
+from __future__ import annotations
+
+import argparse
+
+from simclr_analysis.config import (
+    DataConfig,
+    LinearProbeConfig,
+    RecipeConfig,
+    ReportConfig,
+    RuntimeConfig,
+    SSLConfig,
+    SupervisedConfig,
+    TransferConfig,
+)
+from simclr_analysis.recipes.suite import build_manifest, manifest_order, probe_batch_size, run_experiment
+
+
+def parse_batch_size_grid(raw_value: str) -> list[int]:
+    batch_sizes = []
+    for chunk in raw_value.split(","):
+        value = chunk.strip()
+        if not value:
+            continue
+        try:
+            batch_size = int(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"invalid batch size: {value}") from exc
+        if batch_size <= 0:
+            raise argparse.ArgumentTypeError("batch sizes must be positive integers")
+        batch_sizes.append(batch_size)
+    if not batch_sizes:
+        raise argparse.ArgumentTypeError("batch-size grid must contain at least one value")
+    return batch_sizes
+
+
+def build_base_config(args: argparse.Namespace, batch_size_grid: list[int]) -> RecipeConfig:
+    baseline_batch_size = batch_size_grid[0]
+    return RecipeConfig(
+        data=DataConfig(
+            dataset_name="cifar10",
+            data_dir=args.data_dir,
+            batch_size=baseline_batch_size,
+            num_workers=args.num_workers,
+            download=args.download,
+        ),
+        ssl=SSLConfig(
+            epochs=args.ssl_epochs,
+            learning_rate=args.ssl_learning_rate,
+            weight_decay=args.weight_decay,
+            temperature=args.temperature,
+            knn_k=args.knn_k,
+            knn_every=args.knn_every,
+        ),
+        linear_probe=LinearProbeConfig(
+            epochs=args.linear_probe_epochs,
+            learning_rate=args.linear_probe_learning_rate,
+            weight_decay=args.weight_decay,
+            batch_size=args.linear_probe_batch_size,
+            representation_source=args.representation_source,
+        ),
+        supervised=SupervisedConfig(
+            epochs=args.supervised_epochs,
+            learning_rate=args.ssl_learning_rate,
+            weight_decay=args.weight_decay,
+        ),
+        transfer=TransferConfig(
+            dataset_name=args.transfer_dataset,
+            data_dir=args.data_dir,
+            batch_size=baseline_batch_size,
+            num_workers=args.num_workers,
+            download=args.download,
+        ),
+        report=ReportConfig(),
+        runtime=RuntimeConfig(
+            output_dir=args.output_root,
+            device=args.device,
+            seed=args.seed,
+        ),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    defaults = RecipeConfig()
+    parser = argparse.ArgumentParser(description="Run one named experiment from the SimCLR analysis suite.")
+    parser.add_argument("--experiment", help="Experiment name to run, for example: ssl_baseline")
+    parser.add_argument("--list-experiments", action="store_true", help="List available experiments and exit.")
+    parser.add_argument("--output-root", default="outputs/full_analysis")
+    parser.add_argument("--data-dir", default=defaults.data.data_dir)
+    parser.add_argument("--transfer-dataset", default=defaults.transfer.dataset_name)
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--seed", type=int, default=defaults.runtime.seed)
+    parser.add_argument("--num-workers", type=int, default=defaults.data.num_workers)
+    parser.add_argument("--batch-size-grid", default="512,256,128,64,32")
+    parser.add_argument("--ssl-epochs", type=int, default=defaults.ssl.epochs)
+    parser.add_argument("--linear-probe-epochs", type=int, default=defaults.linear_probe.epochs)
+    parser.add_argument("--linear-probe-batch-size", type=int, default=defaults.linear_probe.batch_size)
+    parser.add_argument("--supervised-epochs", type=int, default=defaults.supervised.epochs)
+    parser.add_argument("--ssl-learning-rate", type=float, default=defaults.ssl.learning_rate)
+    parser.add_argument("--linear-probe-learning-rate", type=float, default=defaults.linear_probe.learning_rate)
+    parser.add_argument("--weight-decay", type=float, default=defaults.ssl.weight_decay)
+    parser.add_argument("--temperature", type=float, default=defaults.ssl.temperature)
+    parser.add_argument("--knn-k", type=int, default=defaults.ssl.knn_k)
+    parser.add_argument("--knn-every", type=int, default=defaults.ssl.knn_every)
+    parser.add_argument(
+        "--representation-source",
+        choices=("encoder", "projector"),
+        default=defaults.linear_probe.representation_source,
+    )
+    parser.add_argument(
+        "--download",
+        action=argparse.BooleanOptionalAction,
+        default=defaults.data.download,
+    )
+    parser.add_argument("--force-rerun", action="store_true")
+    parser.add_argument("--probe-batch-size", type=int)
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if args.probe_batch_size is not None:
+        supported = probe_batch_size(args.probe_batch_size, args.device)
+        raise SystemExit(0 if supported else 1)
+
+    try:
+        batch_size_grid = parse_batch_size_grid(args.batch_size_grid)
+    except argparse.ArgumentTypeError as exc:
+        parser.error(str(exc))
+    base_config = build_base_config(args, batch_size_grid)
+    manifest = build_manifest(
+        base_config,
+        output_root=args.output_root,
+        batch_size_grid=batch_size_grid,
+    )
+
+    if args.list_experiments:
+        for experiment_name in manifest_order(manifest):
+            print(experiment_name)
+        raise SystemExit(0)
+
+    if args.experiment is None:
+        parser.error("--experiment is required unless --list-experiments or --probe-batch-size is used")
+
+    run_experiment(args.experiment, manifest, force_rerun=args.force_rerun)
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: recipes/suite.py
+================================================
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+from dataclasses import replace
+import platform
+from pathlib import Path
+import shutil
+import sys
+import time
+
+import torch
+from torchvision import datasets
+import torchvision
+
+from simclr_analysis.config import (
+    AugmentationConfig,
+    DataConfig,
+    ExperimentSpec,
+    LinearProbeConfig,
+    RecipeConfig,
+    ReportConfig,
+    RuntimeConfig,
+    SSLConfig,
+    SupervisedConfig,
+    TransferConfig,
+)
+from simclr_analysis.data import (
+    CIFAR10_CLASS_NAMES,
+    CIFAR10_MEAN,
+    CIFAR10_STD,
+    build_cifar10_dataloaders,
+    build_cifar10_supervised_dataloaders,
+    build_ssl_transform,
+    build_transfer_dataloaders,
+    transfer_dataset_key,
+)
+from simclr_analysis.evaluation import compute_knn_accuracy, extract_features, train_linear_probe
+from simclr_analysis.losses import NTXentLoss
+from simclr_analysis.models import CIFARResNet18Encoder, SimCLRModel, SupervisedClassifier
+from simclr_analysis.reporting import (
+    save_augmentation_preview,
+    save_bar_chart,
+    save_confusion_matrix_plot,
+    save_embedding_projection_plot,
+    save_line_plot,
+    write_experiment_report,
+    write_suite_report,
+)
+from simclr_analysis.trainers import train_ssl, train_supervised
+from simclr_analysis.utils import (
+    ensure_directory,
+    read_json,
+    resolve_device,
+    set_seed,
+    write_csv,
+    write_json,
+)
+
+
+def build_manifest(
+    base_config: RecipeConfig,
+    *,
+    output_root: str | Path,
+    batch_size_grid: list[int],
+) -> dict[str, ExperimentSpec]:
+    output_root_path = Path(output_root)
+    batch_grid = sorted(set(batch_size_grid), reverse=True)
+    if not batch_grid:
+        raise ValueError("batch_size_grid must contain at least one value.")
+
+    baseline_batch_size = batch_grid[0]
+    base = deepcopy(base_config)
+    base.data.batch_size = baseline_batch_size
+    base.transfer.batch_size = baseline_batch_size
+    manifest: dict[str, ExperimentSpec] = {}
+
+    ssl_baseline = _make_spec(
+        base,
+        output_root_path,
+        name="ssl_baseline",
+        experiment_type="ssl",
+        description="Baseline SimCLR training on CIFAR-10 with the default projector head.",
+        objective="Train the baseline SimCLR model and measure loss, kNN, and linear-probe performance.",
+        comparison_targets=("sl_baseline", "random_frozen_backbone"),
+    )
+    manifest[ssl_baseline.name] = ssl_baseline
+
+    sl_baseline = _make_spec(
+        base,
+        output_root_path,
+        name="sl_baseline",
+        experiment_type="supervised",
+        description="Supervised CIFAR-10 baseline with the same CIFAR-adjusted ResNet-18 backbone.",
+        objective="Train the supervised baseline from scratch and compare its classifier accuracy with SSL linear probing.",
+        comparison_targets=("ssl_baseline", "random_frozen_backbone"),
+    )
+    manifest[sl_baseline.name] = sl_baseline
+
+    random_baseline = _make_spec(
+        base,
+        output_root_path,
+        name="random_frozen_backbone",
+        experiment_type="random_probe",
+        description="Randomly initialized frozen backbone with a linear probe lower bound.",
+        objective="Measure the linear-probe lower bound from a randomly initialized frozen encoder.",
+        comparison_targets=("ssl_baseline", "sl_baseline"),
+    )
+    manifest[random_baseline.name] = random_baseline
+
+    weak_color = deepcopy(base)
+    weak_color.data.augmentation = replace(
+        weak_color.data.augmentation,
+        color_jitter_brightness=0.4,
+        color_jitter_contrast=0.4,
+        color_jitter_saturation=0.4,
+        color_jitter_hue=0.1,
+    )
+    manifest["ssl_aug_weak_color"] = _make_spec(
+        weak_color,
+        output_root_path,
+        name="ssl_aug_weak_color",
+        experiment_type="ssl",
+        description="SimCLR with half-strength color jitter.",
+        objective="Measure how reducing color-jitter strength affects SSL learning curves and final probe accuracy.",
+        comparison_targets=("ssl_baseline",),
+    )
+
+    no_blur = deepcopy(base)
+    no_blur.data.augmentation = replace(no_blur.data.augmentation, use_gaussian_blur=False)
+    manifest["ssl_aug_no_blur"] = _make_spec(
+        no_blur,
+        output_root_path,
+        name="ssl_aug_no_blur",
+        experiment_type="ssl",
+        description="SimCLR without Gaussian blur in the SSL augmentation pipeline.",
+        objective="Measure how removing Gaussian blur affects SSL learning curves and final probe accuracy.",
+        comparison_targets=("ssl_baseline",),
+    )
+
+    crop_flip_only = deepcopy(base)
+    crop_flip_only.data.augmentation = replace(
+        crop_flip_only.data.augmentation,
+        use_color_jitter=False,
+        use_grayscale=False,
+        use_gaussian_blur=False,
+    )
+    manifest["ssl_aug_crop_flip_only"] = _make_spec(
+        crop_flip_only,
+        output_root_path,
+        name="ssl_aug_crop_flip_only",
+        experiment_type="ssl",
+        description="SimCLR with only crop and horizontal flip augmentations.",
+        objective="Measure how removing color and blur augmentations affects SSL learning curves and final probe accuracy.",
+        comparison_targets=("ssl_baseline",),
+    )
+
+    for temperature in (0.1, 5.0):
+        temp_config = deepcopy(base)
+        temp_config.ssl.temperature = temperature
+        key = f"ssl_temp_{str(temperature).replace('.', '_')}"
+        manifest[key] = _make_spec(
+            temp_config,
+            output_root_path,
+            name=key,
+            experiment_type="ssl",
+            description=f"SimCLR temperature ablation with temperature={temperature}.",
+            objective=f"Measure how temperature={temperature} changes SSL loss, kNN behavior, and linear-probe performance.",
+            comparison_targets=("ssl_baseline",),
+        )
+
+    for batch_size in batch_grid:
+        if batch_size == baseline_batch_size:
+            continue
+        batch_config = deepcopy(base)
+        batch_config.data.batch_size = batch_size
+        batch_config.transfer.batch_size = batch_size
+        key = f"ssl_batch_{batch_size}"
+        manifest[key] = _make_spec(
+            batch_config,
+            output_root_path,
+            name=key,
+            experiment_type="ssl",
+            description=f"SimCLR batch-size ablation with batch size {batch_size}.",
+            objective=f"Measure how batch size {batch_size} changes SSL learning curves and final probe accuracy.",
+            comparison_targets=("ssl_baseline",),
+        )
+
+    no_projector = deepcopy(base)
+    no_projector.ssl.use_projector = False
+    no_projector.linear_probe.representation_source = "encoder"
+    manifest["ssl_no_projector"] = _make_spec(
+        no_projector,
+        output_root_path,
+        name="ssl_no_projector",
+        experiment_type="ssl",
+        description="SimCLR without a projector head, using encoder outputs directly in NT-Xent.",
+        objective="Measure how removing the projector head changes SSL training and downstream probe performance.",
+        comparison_targets=("ssl_baseline",),
+    )
+
+    projector_eval = deepcopy(base)
+    projector_eval.linear_probe = replace(projector_eval.linear_probe, representation_source="projector")
+    manifest["ssl_projector_rep_eval"] = _make_spec(
+        projector_eval,
+        output_root_path,
+        name="ssl_projector_rep_eval",
+        experiment_type="ssl_eval",
+        description="Evaluate the baseline SimCLR model using projector outputs as representations.",
+        objective="Measure the downstream behavior of using projector outputs instead of encoder outputs for evaluation.",
+        dependencies=("ssl_baseline",),
+        comparison_targets=("ssl_baseline",),
+        pretrained_experiment="ssl_baseline",
+        pretrained_checkpoint="ssl_last.pt",
+        evaluation_representation_source="projector",
+    )
+
+    transfer_key = transfer_dataset_key(base.transfer.dataset_name)
+    transfer_ssl_name = f"transfer_{transfer_key}_ssl"
+    transfer_sl_name = f"transfer_{transfer_key}_sl"
+    transfer_random_name = f"transfer_{transfer_key}_random"
+
+    transfer_ssl = deepcopy(base)
+    manifest[transfer_ssl_name] = _make_spec(
+        transfer_ssl,
+        output_root_path,
+        name=transfer_ssl_name,
+        experiment_type="transfer_probe",
+        description=f"Transfer linear probe on {transfer_key} using the SSL-pretrained encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the frozen SSL encoder.",
+        dependencies=("ssl_baseline",),
+        comparison_targets=(transfer_sl_name, transfer_random_name),
+        pretrained_experiment="ssl_baseline",
+        pretrained_checkpoint="ssl_last.pt",
+    )
+
+    transfer_sl = deepcopy(base)
+    manifest[transfer_sl_name] = _make_spec(
+        transfer_sl,
+        output_root_path,
+        name=transfer_sl_name,
+        experiment_type="transfer_probe",
+        description=f"Transfer linear probe on {transfer_key} using the supervised encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the frozen supervised encoder.",
+        dependencies=("sl_baseline",),
+        comparison_targets=(transfer_ssl_name, transfer_random_name),
+        pretrained_experiment="sl_baseline",
+        pretrained_checkpoint="supervised_best.pt",
+    )
+
+    transfer_random = deepcopy(base)
+    manifest[transfer_random_name] = _make_spec(
+        transfer_random,
+        output_root_path,
+        name=transfer_random_name,
+        experiment_type="transfer_probe",
+        description=f"Transfer linear probe on {transfer_key} using the random frozen encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the random frozen encoder lower bound.",
+        dependencies=("random_frozen_backbone",),
+        comparison_targets=(transfer_ssl_name, transfer_sl_name),
+        pretrained_experiment="random_frozen_backbone",
+        pretrained_checkpoint="random_encoder.pt",
+    )
+
+    return manifest
+
+
+def _make_spec(
+    config: RecipeConfig,
+    output_root: Path,
+    *,
+    name: str,
+    experiment_type: str,
+    description: str,
+    objective: str,
+    dependencies: tuple[str, ...] = (),
+    comparison_targets: tuple[str, ...] = (),
+    pretrained_experiment: str | None = None,
+    pretrained_checkpoint: str | None = None,
+    evaluation_representation_source: str = "encoder",
+) -> ExperimentSpec:
+    runtime = replace(config.runtime, output_dir=str(output_root / name))
+    return ExperimentSpec(
+        name=name,
+        experiment_type=experiment_type,
+        description=description,
+        objective=objective,
+        data=deepcopy(config.data),
+        ssl=deepcopy(config.ssl),
+        linear_probe=deepcopy(config.linear_probe),
+        supervised=deepcopy(config.supervised),
+        transfer=deepcopy(config.transfer),
+        report=deepcopy(config.report),
+        runtime=runtime,
+        dependencies=dependencies,
+        comparison_targets=comparison_targets,
+        pretrained_experiment=pretrained_experiment,
+        pretrained_checkpoint=pretrained_checkpoint,
+        evaluation_representation_source=evaluation_representation_source,
+    )
+
+
+def manifest_order(manifest: dict[str, ExperimentSpec]) -> list[str]:
+    return list(manifest.keys())
+
+
+def run_full_suite(
+    base_config: RecipeConfig,
+    *,
+    output_root: str | Path,
+    batch_size_grid: list[int],
+    force_rerun: bool = False,
+) -> dict[str, dict[str, object]]:
+    manifest = build_manifest(base_config, output_root=output_root, batch_size_grid=batch_size_grid)
+    summaries: dict[str, dict[str, object]] = {}
+    for experiment_name in manifest_order(manifest):
+        summaries[experiment_name] = run_experiment(
+            experiment_name,
+            manifest,
+            force_rerun=force_rerun,
+        )
+    generate_suite_reports(Path(output_root), manifest, summaries)
+    return summaries
+
+
+def run_experiment(
+    experiment_name: str,
+    manifest: dict[str, ExperimentSpec],
+    *,
+    force_rerun: bool = False,
+) -> dict[str, object]:
+    if experiment_name not in manifest:
+        available = ", ".join(manifest_order(manifest))
+        raise KeyError(f"Unknown experiment '{experiment_name}'. Available experiments: {available}")
+    spec = manifest[experiment_name]
+    for dependency_name in spec.dependencies:
+        run_experiment(dependency_name, manifest, force_rerun=force_rerun)
+
+    experiment_dir = Path(spec.runtime.output_dir)
+    summary_path = experiment_dir / "summary.json"
+    metadata_path = experiment_dir / "run_metadata.json"
+    if not force_rerun and summary_path.exists() and (experiment_dir / "report.md").exists():
+        return read_json(summary_path)
+
+    if experiment_dir.exists():
+        shutil.rmtree(experiment_dir)
+
+    checkpoints_dir = ensure_directory(experiment_dir / "checkpoints")
+    artifacts_dir = ensure_directory(experiment_dir / "artifacts")
+    logs_dir = ensure_directory(experiment_dir / "logs")
+    log_path = logs_dir / "run.log"
+    spec.save(experiment_dir / "config.json")
+
+    device = resolve_device(spec.runtime.device)
+    dependency_info = [_dependency_metadata(manifest[name]) for name in spec.dependencies]
+    metadata = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "device": str(device),
+        "seed": spec.runtime.seed,
+        "command": " ".join(sys.argv),
+        "python_version": platform.python_version(),
+        "torch_version": torch.__version__,
+        "torchvision_version": torchvision.__version__,
+        "dependencies": dependency_info,
+        "status": "running",
+        "started_at_unix": time.time(),
+    }
+    write_json(metadata_path, metadata)
+
+    try:
+        with log_path.open("w") as log_handle, redirect_stdout(log_handle), redirect_stderr(log_handle):
+            print(f"Running experiment: {spec.name}")
+            print(f"Description: {spec.description}")
+            print(f"Objective: {spec.objective}")
+            summary, report_payload = _execute_experiment(spec, manifest, device, checkpoints_dir, artifacts_dir)
+        metadata["status"] = "completed"
+    except Exception as exc:
+        metadata["status"] = "failed"
+        metadata["error"] = str(exc)
+        metadata["ended_at_unix"] = time.time()
+        metadata["duration_seconds"] = metadata["ended_at_unix"] - metadata["started_at_unix"]
+        write_json(metadata_path, metadata)
+        raise
+
+    summary_path = experiment_dir / "summary.json"
+    write_json(summary_path, summary)
+    _write_experiment_report(spec, manifest, artifacts_dir, report_payload)
+    metadata["ended_at_unix"] = time.time()
+    metadata["duration_seconds"] = metadata["ended_at_unix"] - metadata["started_at_unix"]
+    write_json(metadata_path, metadata)
+    return summary
+
+
+def _dependency_metadata(spec: ExperimentSpec) -> dict[str, object]:
+    return {
+        "experiment_name": spec.name,
+        "output_dir": spec.runtime.output_dir,
+        "checkpoint": spec.pretrained_checkpoint,
+    }
+
+
+def _execute_experiment(
+    spec: ExperimentSpec,
+    manifest: dict[str, ExperimentSpec],
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    set_seed(spec.runtime.seed)
+
+    if spec.experiment_type == "ssl":
+        return _run_ssl_experiment(spec, device, checkpoints_dir, artifacts_dir)
+    if spec.experiment_type == "supervised":
+        return _run_supervised_experiment(spec, device, checkpoints_dir, artifacts_dir)
+    if spec.experiment_type == "random_probe":
+        return _run_random_probe_experiment(spec, device, checkpoints_dir, artifacts_dir)
+    if spec.experiment_type == "ssl_eval":
+        return _run_ssl_eval_experiment(spec, manifest, device, checkpoints_dir, artifacts_dir)
+    if spec.experiment_type == "transfer_probe":
+        return _run_transfer_probe_experiment(spec, manifest, device, checkpoints_dir, artifacts_dir)
+    raise ValueError(f"Unsupported experiment_type: {spec.experiment_type}")
+
+
+def _run_ssl_experiment(
+    spec: ExperimentSpec,
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    dataloaders = build_cifar10_dataloaders(spec.data, seed=spec.runtime.seed, device_type=device.type)
+    model = SimCLRModel(
+        encoder=CIFARResNet18Encoder(),
+        hidden_dim=spec.ssl.projector_hidden_dim,
+        projection_dim=spec.ssl.projection_dim,
+        use_projector=spec.ssl.use_projector,
+    ).to(device)
+
+    experiment_dir = Path(spec.runtime.output_dir)
+    ssl_history, ssl_summary = train_ssl(
+        model=model,
+        train_loader=dataloaders.ssl_train,
+        train_eval_loader=dataloaders.train_eval,
+        test_eval_loader=dataloaders.test_eval,
+        config=spec.ssl,
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "ssl_metrics.csv",
+        batch_loss_path=experiment_dir / "ssl_batch_losses.csv",
+        knn_metrics_path=experiment_dir / "ssl_knn_metrics.csv",
+    )
+    linear_probe_history, linear_probe_summary, evaluation_details = train_linear_probe(
+        model,
+        train_loader=dataloaders.train_eval,
+        test_loader=dataloaders.test_eval,
+        config=spec.linear_probe,
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "linear_probe_metrics.csv",
+        batch_loss_path=experiment_dir / "linear_probe_batch_losses.csv",
+        class_names=dataloaders.class_names,
+    )
+    write_csv(experiment_dir / "ssl_metrics.csv", ssl_history)
+    write_csv(experiment_dir / "linear_probe_metrics.csv", linear_probe_history)
+
+    summary = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "description": spec.description,
+        "objective": spec.objective,
+        "dataset": spec.data.dataset_name,
+        "dependencies": list(spec.dependencies),
+        "comparison_targets": list(spec.comparison_targets),
+        "metrics": {
+            "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
+            "temperature": spec.ssl.temperature,
+            "use_projector": spec.ssl.use_projector,
+            "ssl_best_knn_accuracy": ssl_summary["best_knn_accuracy"],
+            "ssl_best_knn_epoch": ssl_summary["best_knn_epoch"],
+            "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
+            "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
+            "linear_probe_representation_source": spec.linear_probe.representation_source,
+        },
+    }
+
+    augmentation_preview_path = _maybe_generate_augmentation_preview(spec, artifacts_dir)
+    report_payload = {
+        "summary": summary,
+        "ssl_history": ssl_history,
+        "linear_probe_history": linear_probe_history,
+        "evaluation_details": evaluation_details,
+        "class_names": dataloaders.class_names,
+        "augmentation_preview_path": augmentation_preview_path,
+    }
+    return summary, report_payload
+
+
+def _run_supervised_experiment(
+    spec: ExperimentSpec,
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    del artifacts_dir
+    dataloaders = build_cifar10_supervised_dataloaders(
+        spec.data,
+        seed=spec.runtime.seed,
+        device_type=device.type,
+    )
+    model = SupervisedClassifier(
+        encoder=CIFARResNet18Encoder(),
+        num_classes=dataloaders.num_classes,
+    ).to(device)
+
+    experiment_dir = Path(spec.runtime.output_dir)
+    history, supervised_summary, evaluation_details = train_supervised(
+        model=model,
+        train_loader=dataloaders.train,
+        test_loader=dataloaders.test,
+        config=spec.supervised,
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "supervised_metrics.csv",
+        batch_loss_path=experiment_dir / "supervised_batch_losses.csv",
+        class_names=dataloaders.class_names,
+    )
+    write_csv(experiment_dir / "supervised_metrics.csv", history)
+    test_features, test_labels = extract_features(
+        model.encoder,
+        dataloaders.test,
+        device,
+        normalize=False,
+        description="Extract supervised test features",
+        representation_source="encoder",
+    )
+    evaluation_details["test_features"] = test_features
+    evaluation_details["test_labels"] = test_labels
+
+    summary = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "description": spec.description,
+        "objective": spec.objective,
+        "dataset": spec.data.dataset_name,
+        "dependencies": list(spec.dependencies),
+        "comparison_targets": list(spec.comparison_targets),
+        "metrics": {
+            "batch_size": spec.data.batch_size,
+            "supervised_best_test_accuracy": supervised_summary["best_test_accuracy"],
+            "supervised_best_epoch": supervised_summary["best_epoch"],
+            "supervised_test_loss": supervised_summary["test_loss"],
+        },
+    }
+    report_payload = {
+        "summary": summary,
+        "supervised_history": history,
+        "evaluation_details": evaluation_details,
+        "class_names": dataloaders.class_names,
+    }
+    return summary, report_payload
+
+
+def _run_random_probe_experiment(
+    spec: ExperimentSpec,
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    del artifacts_dir
+    dataloaders = build_cifar10_dataloaders(spec.data, seed=spec.runtime.seed, device_type=device.type)
+    encoder = CIFARResNet18Encoder().to(device)
+    torch.save(
+        {"encoder_state_dict": encoder.state_dict(), "seed": spec.runtime.seed},
+        checkpoints_dir / "random_encoder.pt",
+    )
+
+    experiment_dir = Path(spec.runtime.output_dir)
+    history, linear_probe_summary, evaluation_details = train_linear_probe(
+        encoder,
+        train_loader=dataloaders.train_eval,
+        test_loader=dataloaders.test_eval,
+        config=spec.linear_probe,
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "linear_probe_metrics.csv",
+        batch_loss_path=experiment_dir / "linear_probe_batch_losses.csv",
+        class_names=dataloaders.class_names,
+    )
+    write_csv(experiment_dir / "linear_probe_metrics.csv", history)
+
+    summary = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "description": spec.description,
+        "objective": spec.objective,
+        "dataset": spec.data.dataset_name,
+        "dependencies": list(spec.dependencies),
+        "comparison_targets": list(spec.comparison_targets),
+        "metrics": {
+            "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
+            "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
+            "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
+            "linear_probe_representation_source": spec.linear_probe.representation_source,
+        },
+    }
+    report_payload = {
+        "summary": summary,
+        "linear_probe_history": history,
+        "evaluation_details": evaluation_details,
+        "class_names": dataloaders.class_names,
+    }
+    return summary, report_payload
+
+
+def _run_ssl_eval_experiment(
+    spec: ExperimentSpec,
+    manifest: dict[str, ExperimentSpec],
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    del artifacts_dir
+    pretrained_spec = manifest[_require_pretrained_experiment(spec)]
+    dataloaders = build_cifar10_dataloaders(spec.data, seed=spec.runtime.seed, device_type=device.type)
+    model = _load_ssl_model(pretrained_spec, spec.pretrained_checkpoint or "ssl_last.pt", device)
+    experiment_dir = Path(spec.runtime.output_dir)
+    knn_accuracy = compute_knn_accuracy(
+        model,
+        dataloaders.train_eval,
+        dataloaders.test_eval,
+        device,
+        k=spec.ssl.knn_k,
+        representation_source=spec.evaluation_representation_source,
+    )
+    write_csv(
+        experiment_dir / "projector_knn_metrics.csv",
+        [{"epoch": "final", "knn_accuracy": knn_accuracy}],
+    )
+    history, linear_probe_summary, evaluation_details = train_linear_probe(
+        model,
+        train_loader=dataloaders.train_eval,
+        test_loader=dataloaders.test_eval,
+        config=replace(spec.linear_probe, representation_source=spec.evaluation_representation_source),
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "linear_probe_metrics.csv",
+        batch_loss_path=experiment_dir / "linear_probe_batch_losses.csv",
+        class_names=dataloaders.class_names,
+    )
+    write_csv(experiment_dir / "linear_probe_metrics.csv", history)
+
+    summary = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "description": spec.description,
+        "objective": spec.objective,
+        "dataset": spec.data.dataset_name,
+        "dependencies": list(spec.dependencies),
+        "comparison_targets": list(spec.comparison_targets),
+        "metrics": {
+            "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
+            "projector_knn_accuracy": knn_accuracy,
+            "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
+            "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
+            "linear_probe_representation_source": spec.evaluation_representation_source,
+        },
+    }
+    report_payload = {
+        "summary": summary,
+        "linear_probe_history": history,
+        "evaluation_details": evaluation_details,
+        "class_names": dataloaders.class_names,
+    }
+    return summary, report_payload
+
+
+def _run_transfer_probe_experiment(
+    spec: ExperimentSpec,
+    manifest: dict[str, ExperimentSpec],
+    device: torch.device,
+    checkpoints_dir: Path,
+    artifacts_dir: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
+    del artifacts_dir
+    transfer_loaders = build_transfer_dataloaders(spec.transfer, device_type=device.type)
+    pretrained_name = _require_pretrained_experiment(spec)
+    pretrained_spec = manifest[pretrained_name]
+    model_or_encoder = _load_pretrained_backbone(spec, pretrained_spec, device)
+    experiment_dir = Path(spec.runtime.output_dir)
+    history, linear_probe_summary, evaluation_details = train_linear_probe(
+        model_or_encoder,
+        train_loader=transfer_loaders.train,
+        test_loader=transfer_loaders.test,
+        config=replace(spec.linear_probe, representation_source="encoder"),
+        device=device,
+        checkpoints_dir=checkpoints_dir,
+        metrics_path=experiment_dir / "linear_probe_metrics.csv",
+        batch_loss_path=experiment_dir / "linear_probe_batch_losses.csv",
+        class_names=transfer_loaders.class_names,
+    )
+    write_csv(experiment_dir / "linear_probe_metrics.csv", history)
+
+    summary = {
+        "experiment_name": spec.name,
+        "experiment_type": spec.experiment_type,
+        "description": spec.description,
+        "objective": spec.objective,
+        "dataset": spec.transfer.dataset_name,
+        "dependencies": list(spec.dependencies),
+        "comparison_targets": list(spec.comparison_targets),
+        "metrics": {
+            "batch_size": spec.transfer.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
+            "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
+            "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
+            "linear_probe_representation_source": "encoder",
+        },
+    }
+    report_payload = {
+        "summary": summary,
+        "linear_probe_history": history,
+        "evaluation_details": evaluation_details,
+        "class_names": transfer_loaders.class_names,
+    }
+    return summary, report_payload
+
+
+def _require_pretrained_experiment(spec: ExperimentSpec) -> str:
+    if spec.pretrained_experiment is None:
+        raise ValueError(f"{spec.name} requires pretrained_experiment to be set.")
+    return spec.pretrained_experiment
+
+
+def _load_ssl_model(spec: ExperimentSpec, checkpoint_name: str, device: torch.device) -> SimCLRModel:
+    model = SimCLRModel(
+        encoder=CIFARResNet18Encoder(),
+        hidden_dim=spec.ssl.projector_hidden_dim,
+        projection_dim=spec.ssl.projection_dim,
+        use_projector=spec.ssl.use_projector,
+    ).to(device)
+    checkpoint_path = Path(spec.runtime.output_dir) / "checkpoints" / checkpoint_name
+    checkpoint = torch.load(checkpoint_path, map_location=device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    return model
+
+
+def _load_pretrained_backbone(
+    request_spec: ExperimentSpec,
+    pretrained_spec: ExperimentSpec,
+    device: torch.device,
+):
+    checkpoint_name = request_spec.pretrained_checkpoint
+    if checkpoint_name is None:
+        raise ValueError(f"{request_spec.name} requires pretrained_checkpoint to be set.")
+    checkpoint_path = Path(pretrained_spec.runtime.output_dir) / "checkpoints" / checkpoint_name
+    checkpoint = torch.load(checkpoint_path, map_location=device)
+
+    if pretrained_spec.experiment_type == "ssl":
+        model = SimCLRModel(
+            encoder=CIFARResNet18Encoder(),
+            hidden_dim=pretrained_spec.ssl.projector_hidden_dim,
+            projection_dim=pretrained_spec.ssl.projection_dim,
+            use_projector=pretrained_spec.ssl.use_projector,
+        ).to(device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        return model
+    if pretrained_spec.experiment_type == "supervised":
+        encoder = CIFARResNet18Encoder().to(device)
+        encoder.load_state_dict(checkpoint["encoder_state_dict"])
+        return encoder
+    if pretrained_spec.experiment_type == "random_probe":
+        encoder = CIFARResNet18Encoder().to(device)
+        encoder.load_state_dict(checkpoint["encoder_state_dict"])
+        return encoder
+    raise ValueError(f"Unsupported pretrained experiment type: {pretrained_spec.experiment_type}")
+
+
+def _maybe_generate_augmentation_preview(spec: ExperimentSpec, artifacts_dir: Path) -> str | None:
+    if spec.experiment_type != "ssl":
+        return None
+    raw_dataset = datasets.CIFAR10(
+        root=spec.data.data_dir,
+        train=True,
+        transform=None,
+        download=spec.data.download,
+    )
+    transform = build_ssl_transform(spec.data.image_size, spec.data.augmentation)
+    preview_path = save_augmentation_preview(
+        raw_dataset,
+        transform,
+        artifacts_dir / "augmentation_preview.png",
+        title="SSL augmentation preview",
+        mean=CIFAR10_MEAN,
+        std=CIFAR10_STD,
+        num_samples=spec.report.augmentation_preview_samples,
+    )
+    return _relative_artifact_path(Path(spec.runtime.output_dir), preview_path)
+
+
+def _write_experiment_report(
+    spec: ExperimentSpec,
+    manifest: dict[str, ExperimentSpec],
+    artifacts_dir: Path,
+    report_payload: dict[str, object],
+) -> None:
+    experiment_dir = Path(spec.runtime.output_dir)
+    summary = report_payload["summary"]
+    evaluation_details = report_payload.get("evaluation_details")
+    class_names = tuple(report_payload.get("class_names", ()))
+    figure_entries: list[dict[str, str]] = []
+
+    config_table = _experiment_config_rows(spec)
+    write_csv(artifacts_dir / "configuration_table.csv", config_table)
+    summary_table = _summary_rows(summary)
+    write_csv(artifacts_dir / "summary_table.csv", summary_table)
+    comparison_table = _comparison_rows(summary, manifest, spec.comparison_targets)
+    write_csv(artifacts_dir / "comparison_table.csv", comparison_table)
+
+    if "ssl_history" in report_payload:
+        ssl_history = report_payload["ssl_history"]
+        loss_path = save_line_plot(
+            ssl_history,
+            "epoch",
+            [("ssl_loss", "SSL loss")],
+            artifacts_dir / "ssl_loss_curve.png",
+            title="SSL loss curve",
+            ylabel="NT-Xent loss",
+        )
+        figure_entries.append(
+            _figure_entry(experiment_dir, loss_path, "Figure 1", "SSL loss curve")
+        )
+        knn_path = save_line_plot(
+            ssl_history,
+            "epoch",
+            [("knn_accuracy", "kNN accuracy")],
+            artifacts_dir / "ssl_knn_curve.png",
+            title="kNN monitor curve",
+            ylabel="Accuracy (%)",
+        )
+        figure_entries.append(
+            _figure_entry(experiment_dir, knn_path, "Figure 2", "kNN monitor curve")
+        )
+
+    if "supervised_history" in report_payload:
+        supervised_history = report_payload["supervised_history"]
+        loss_path = save_line_plot(
+            supervised_history,
+            "epoch",
+            [("train_loss", "Train loss"), ("test_loss", "Test loss")],
+            artifacts_dir / "supervised_loss_curve.png",
+            title="Supervised loss curves",
+            ylabel="Cross-entropy loss",
+        )
+        figure_entries.append(
+            _figure_entry(experiment_dir, loss_path, "Figure 1", "Supervised loss curves")
+        )
+        accuracy_path = save_line_plot(
+            supervised_history,
+            "epoch",
+            [("train_accuracy", "Train accuracy"), ("test_accuracy", "Test accuracy")],
+            artifacts_dir / "supervised_accuracy_curve.png",
+            title="Supervised accuracy curves",
+            ylabel="Accuracy (%)",
+        )
+        figure_entries.append(
+            _figure_entry(experiment_dir, accuracy_path, "Figure 2", "Supervised accuracy curves")
+        )
+
+    if "linear_probe_history" in report_payload:
+        linear_probe_history = report_payload["linear_probe_history"]
+        start_index = len(figure_entries) + 1
+        loss_path = save_line_plot(
+            linear_probe_history,
+            "epoch",
+            [("linear_probe_loss", "Train loss"), ("linear_probe_test_loss", "Test loss")],
+            artifacts_dir / "linear_probe_loss_curve.png",
+            title="Linear probe loss curves",
+            ylabel="Cross-entropy loss",
+        )
+        figure_entries.append(
+            _figure_entry(
+                experiment_dir,
+                loss_path,
+                f"Figure {start_index}",
+                "Linear probe loss curves",
+            )
+        )
+        accuracy_path = save_line_plot(
+            linear_probe_history,
+            "epoch",
+            [("linear_probe_test_accuracy", "Test accuracy")],
+            artifacts_dir / "linear_probe_accuracy_curve.png",
+            title="Linear probe accuracy curve",
+            ylabel="Accuracy (%)",
+        )
+        figure_entries.append(
+            _figure_entry(
+                experiment_dir,
+                accuracy_path,
+                f"Figure {start_index + 1}",
+                "Linear probe accuracy curve",
+            )
+        )
+
+    if evaluation_details is not None:
+        _write_evaluation_tables(artifacts_dir, evaluation_details, class_names)
+        confusion_path = save_confusion_matrix_plot(
+            evaluation_details["confusion_matrix"],
+            class_names,
+            artifacts_dir / "confusion_matrix.png",
+            title="Confusion matrix",
+        )
+        figure_entries.append(
+            _figure_entry(
+                experiment_dir,
+                confusion_path,
+                f"Figure {len(figure_entries) + 1}",
+                "Confusion matrix",
+            )
+        )
+        per_class_path = save_bar_chart(
+            [row["class_name"] for row in evaluation_details["per_class_metrics"]],
+            [row["accuracy"] for row in evaluation_details["per_class_metrics"]],
+            artifacts_dir / "per_class_accuracy.png",
+            title="Per-class accuracy",
+            ylabel="Accuracy (%)",
+            rotation=45,
+        )
+        figure_entries.append(
+            _figure_entry(
+                experiment_dir,
+                per_class_path,
+                f"Figure {len(figure_entries) + 1}",
+                "Per-class accuracy",
+            )
+        )
+        if "test_features" in evaluation_details and "test_labels" in evaluation_details:
+            projection_path = save_embedding_projection_plot(
+                evaluation_details["test_features"],
+                evaluation_details["test_labels"],
+                class_names,
+                artifacts_dir / "feature_projection.png",
+                title="Feature projection",
+                max_examples=spec.report.embedding_max_samples,
+                seed=spec.report.embedding_seed,
+            )
+            figure_entries.append(
+                _figure_entry(
+                    experiment_dir,
+                    projection_path,
+                    f"Figure {len(figure_entries) + 1}",
+                    "Feature projection",
+                )
+            )
+
+    preview_path = report_payload.get("augmentation_preview_path")
+    if preview_path:
+        figure_entries.append(
+            {
+                "label": f"Figure {len(figure_entries) + 1}",
+                "caption": "Augmentation preview",
+                "path": str(preview_path),
+            }
+        )
+
+    discussion_prompts = [
+        "Which figures best explain the performance gap relative to the comparison targets?",
+        "Do the learning curves and final metrics tell a consistent story for this experiment?",
+        "What result here was expected, and what result needs more explanation in the final write-up?",
+    ]
+
+    write_json(
+        artifacts_dir / "report_context.json",
+        {
+            "figure_entries": figure_entries,
+            "discussion_prompts": discussion_prompts,
+        },
+    )
+
+    write_experiment_report(
+        experiment_dir / "report.md",
+        title=spec.name,
+        objective=spec.objective,
+        dependencies=spec.dependencies,
+        config_table=config_table,
+        summary_table=summary_table,
+        comparison_table=comparison_table,
+        figure_entries=figure_entries,
+        discussion_prompts=discussion_prompts,
+    )
+
+
+def _write_evaluation_tables(
+    artifacts_dir: Path,
+    evaluation_details: dict[str, object],
+    class_names: tuple[str, ...],
+) -> None:
+    predictions = evaluation_details["predictions"].tolist()
+    targets = evaluation_details["targets"].tolist()
+    prediction_rows = []
+    for index, (prediction, target) in enumerate(zip(predictions, targets, strict=True)):
+        prediction_rows.append(
+            {
+                "index": index,
+                "target": target,
+                "target_name": class_names[target],
+                "prediction": prediction,
+                "prediction_name": class_names[prediction],
+            }
+        )
+    write_csv(artifacts_dir / "predictions.csv", prediction_rows)
+
+    confusion = evaluation_details["confusion_matrix"]
+    confusion_rows = []
+    for row_index, class_name in enumerate(class_names):
+        row = {"class_name": class_name}
+        for column_index, predicted_name in enumerate(class_names):
+            row[predicted_name] = int(confusion[row_index, column_index].item())
+        confusion_rows.append(row)
+    write_csv(artifacts_dir / "confusion_matrix.csv", confusion_rows)
+    write_csv(artifacts_dir / "per_class_metrics.csv", evaluation_details["per_class_metrics"])
+
+    if "test_features" in evaluation_details and "test_labels" in evaluation_details:
+        projection = _feature_projection_rows(
+            evaluation_details["test_features"],
+            evaluation_details["test_labels"],
+            class_names,
+        )
+        write_csv(artifacts_dir / "feature_projection.csv", projection)
+
+
+def _feature_projection_rows(
+    features: torch.Tensor,
+    labels: torch.Tensor,
+    class_names: tuple[str, ...],
+) -> list[dict[str, object]]:
+    from simclr_analysis.evaluation import project_features_to_2d
+
+    projected = project_features_to_2d(features)
+    rows = []
+    for index in range(int(projected.size(0))):
+        label = int(labels[index].item())
+        rows.append(
+            {
+                "index": index,
+                "x": float(projected[index, 0].item()),
+                "y": float(projected[index, 1].item()),
+                "label": label,
+                "class_name": class_names[label],
+            }
+        )
+    return rows
+
+
+def _figure_entry(experiment_dir: Path, path: Path, label: str, caption: str) -> dict[str, str]:
+    return {
+        "label": label,
+        "caption": caption,
+        "path": _relative_artifact_path(experiment_dir, path),
+    }
+
+
+def _relative_artifact_path(experiment_dir: Path, path: Path) -> str:
+    return path.relative_to(experiment_dir).as_posix()
+
+
+def _experiment_config_rows(spec: ExperimentSpec) -> list[dict[str, object]]:
+    rows = [
+        {"parameter": "dataset", "value": spec.data.dataset_name},
+        {"parameter": "batch_size", "value": spec.data.batch_size},
+        {"parameter": "ssl_epochs", "value": spec.ssl.epochs},
+        {"parameter": "linear_probe_epochs", "value": spec.linear_probe.epochs},
+        {"parameter": "linear_probe_batch_size", "value": spec.linear_probe.batch_size},
+        {"parameter": "supervised_epochs", "value": spec.supervised.epochs},
+        {"parameter": "temperature", "value": spec.ssl.temperature},
+        {"parameter": "use_projector", "value": spec.ssl.use_projector},
+        {"parameter": "representation_source", "value": spec.linear_probe.representation_source},
+        {"parameter": "transfer_dataset", "value": spec.transfer.dataset_name},
+        {"parameter": "transfer_batch_size", "value": spec.transfer.batch_size},
+    ]
+    if spec.experiment_type == "ssl":
+        augmentation = spec.data.augmentation
+        rows.extend(
+            [
+                {"parameter": "crop_min_scale", "value": augmentation.crop_min_scale},
+                {"parameter": "use_color_jitter", "value": augmentation.use_color_jitter},
+                {"parameter": "use_grayscale", "value": augmentation.use_grayscale},
+                {"parameter": "use_gaussian_blur", "value": augmentation.use_gaussian_blur},
+                {"parameter": "color_jitter_brightness", "value": augmentation.color_jitter_brightness},
+                {"parameter": "color_jitter_contrast", "value": augmentation.color_jitter_contrast},
+                {"parameter": "color_jitter_saturation", "value": augmentation.color_jitter_saturation},
+                {"parameter": "color_jitter_hue", "value": augmentation.color_jitter_hue},
+            ]
+        )
+    return rows
+
+
+def _summary_rows(summary: dict[str, object]) -> list[dict[str, object]]:
+    return [{"metric": key, "value": value} for key, value in summary["metrics"].items()]
+
+
+def _comparison_rows(
+    summary: dict[str, object],
+    manifest: dict[str, ExperimentSpec],
+    comparison_targets: tuple[str, ...],
+) -> list[dict[str, object]]:
+    rows = [_comparison_row_from_summary(summary)]
+    for target in comparison_targets:
+        target_summary_path = Path(manifest[target].runtime.output_dir) / "summary.json"
+        if not target_summary_path.exists():
+            continue
+        rows.append(_comparison_row_from_summary(read_json(target_summary_path)))
+    return rows
+
+
+def _comparison_row_from_summary(summary: dict[str, object]) -> dict[str, object]:
+    metrics = summary["metrics"]
+    return {
+        "experiment": summary["experiment_name"],
+        "primary_metric": _primary_metric(metrics),
+        "secondary_metric": _secondary_metric(metrics),
+        "dataset": summary["dataset"],
+    }
+
+
+def _primary_metric(metrics: dict[str, object]) -> float | object:
+    for key in (
+        "linear_probe_best_test_accuracy",
+        "supervised_best_test_accuracy",
+        "ssl_best_knn_accuracy",
+    ):
+        if key in metrics:
+            return metrics[key]
+    return ""
+
+
+def _secondary_metric(metrics: dict[str, object]) -> float | object:
+    for key in (
+        "ssl_best_knn_accuracy",
+        "projector_knn_accuracy",
+        "supervised_test_loss",
+    ):
+        if key in metrics:
+            return metrics[key]
+    return ""
+
+
+def generate_suite_reports(
+    output_root: Path,
+    manifest: dict[str, ExperimentSpec],
+    summaries: dict[str, dict[str, object]],
+) -> None:
+    _refresh_experiment_reports(output_root, manifest, summaries)
+    artifacts_dir = ensure_directory(output_root / "artifacts")
+    summary_rows = []
+    experiment_links = []
+    for experiment_name in manifest_order(manifest):
+        summary = summaries[experiment_name]
+        summary_rows.append(
+            {
+                "experiment": experiment_name,
+                "primary_metric": _primary_metric(summary["metrics"]),
+                "secondary_metric": _secondary_metric(summary["metrics"]),
+                "dataset": summary["dataset"],
+            }
+        )
+        experiment_links.append(
+            {
+                "label": experiment_name,
+                "path": f"{experiment_name}/report.md",
+            }
+        )
+    write_csv(output_root / "suite_summary.csv", summary_rows)
+
+    figure_entries = []
+    overall_bar = save_bar_chart(
+        [row["experiment"] for row in summary_rows],
+        [float(row["primary_metric"]) for row in summary_rows],
+        artifacts_dir / "overall_primary_metric.png",
+        title="Primary metric by experiment",
+        ylabel="Accuracy (%)",
+        rotation=75,
+    )
+    figure_entries.append(
+        {
+            "label": "Figure 1",
+            "caption": "Primary metric by experiment",
+            "path": _relative_artifact_path(output_root, overall_bar),
+        }
+    )
+
+    grouped_entries = [
+        ("augmentation_comparison.png", ["ssl_baseline", "ssl_aug_weak_color", "ssl_aug_no_blur", "ssl_aug_crop_flip_only"], "Augmentation comparison"),
+        ("temperature_comparison.png", ["ssl_baseline", "ssl_temp_0_1", "ssl_temp_5_0"], "Temperature comparison"),
+        ("batch_size_comparison.png", [name for name in manifest if name == "ssl_baseline" or name.startswith("ssl_batch_")], "Batch-size comparison"),
+        (
+            "transfer_comparison.png",
+            [name for name in manifest if name.startswith("transfer_")],
+            "Transfer comparison",
+        ),
+    ]
+    for index, (filename, names, title) in enumerate(grouped_entries, start=2):
+        rows = [summaries[name] for name in names if name in summaries]
+        if not rows:
+            continue
+        chart_path = save_bar_chart(
+            [row["experiment_name"] for row in rows],
+            [float(_primary_metric(row["metrics"])) for row in rows],
+            artifacts_dir / filename,
+            title=title,
+            ylabel="Accuracy (%)",
+            rotation=45,
+        )
+        figure_entries.append(
+            {
+                "label": f"Figure {index}",
+                "caption": title,
+                "path": _relative_artifact_path(output_root, chart_path),
+            }
+        )
+
+    write_suite_report(
+        output_root / "index.md",
+        title="Full Analysis Suite",
+        summary_table=summary_rows,
+        figure_entries=figure_entries,
+        experiment_links=experiment_links,
+    )
+
+
+def _refresh_experiment_reports(
+    output_root: Path,
+    manifest: dict[str, ExperimentSpec],
+    summaries: dict[str, dict[str, object]],
+) -> None:
+    del output_root
+    for experiment_name, spec in manifest.items():
+        experiment_dir = Path(spec.runtime.output_dir)
+        summary_path = experiment_dir / "summary.json"
+        context_path = experiment_dir / "artifacts" / "report_context.json"
+        if not summary_path.exists() or not context_path.exists():
+            continue
+        summary = summaries.get(experiment_name, read_json(summary_path))
+        context = read_json(context_path)
+        config_table = _experiment_config_rows(spec)
+        summary_table = _summary_rows(summary)
+        comparison_table = _comparison_rows(summary, manifest, spec.comparison_targets)
+        write_csv(experiment_dir / "artifacts" / "comparison_table.csv", comparison_table)
+        write_experiment_report(
+            experiment_dir / "report.md",
+            title=spec.name,
+            objective=spec.objective,
+            dependencies=spec.dependencies,
+            config_table=config_table,
+            summary_table=summary_table,
+            comparison_table=comparison_table,
+            figure_entries=context.get("figure_entries", []),
+            discussion_prompts=context.get("discussion_prompts", []),
+        )
+
+
+def probe_batch_size(batch_size: int, device_name: str) -> bool:
+    device = resolve_device(device_name)
+    try:
+        model = SimCLRModel(
+            encoder=CIFARResNet18Encoder(),
+            hidden_dim=512,
+            projection_dim=128,
+            use_projector=True,
+        ).to(device)
+        criterion = NTXentLoss(temperature=0.5)
+        inputs_a = torch.randn(batch_size, 3, 32, 32, device=device)
+        inputs_b = torch.randn(batch_size, 3, 32, 32, device=device)
+        _, projections_a = model(inputs_a)
+        _, projections_b = model(inputs_b)
+        loss = criterion(projections_a, projections_b)
+        loss.backward()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
+        return True
+    except RuntimeError as exc:
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        if "out of memory" in str(exc).lower():
+            return False
+        raise
+
+
+
+================================================
+FILE: reporting/__init__.py
+================================================
+from simclr_analysis.reporting.markdown import markdown_table, write_experiment_report, write_suite_report
+from simclr_analysis.reporting.plots import (
+    save_augmentation_preview,
+    save_bar_chart,
+    save_confusion_matrix_plot,
+    save_embedding_projection_plot,
+    save_line_plot,
+)
+
+__all__ = [
+    "markdown_table",
+    "save_augmentation_preview",
+    "save_bar_chart",
+    "save_confusion_matrix_plot",
+    "save_embedding_projection_plot",
+    "save_line_plot",
+    "write_experiment_report",
+    "write_suite_report",
+]
+
+
+
+================================================
+FILE: reporting/markdown.py
+================================================
+from __future__ import annotations
+
+from pathlib import Path
+
+from simclr_analysis.utils import ensure_directory, write_text
+
+
+def markdown_table(rows: list[dict[str, object]]) -> str:
+    if not rows:
+        return "_No rows available._"
+    headers = list(rows[0].keys())
+    header_row = "| " + " | ".join(headers) + " |"
+    separator_row = "| " + " | ".join(["---"] * len(headers)) + " |"
+    body_rows = []
+    for row in rows:
+        body_rows.append("| " + " | ".join(_format_cell(row.get(header)) for header in headers) + " |")
+    return "\n".join([header_row, separator_row, *body_rows])
+
+
+def _format_cell(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return f"{value:.4f}"
+    return str(value)
+
+
+def write_experiment_report(
+    path: str | Path,
+    *,
+    title: str,
+    objective: str,
+    dependencies: tuple[str, ...],
+    config_table: list[dict[str, object]],
+    summary_table: list[dict[str, object]],
+    comparison_table: list[dict[str, object]],
+    figure_entries: list[dict[str, str]],
+    discussion_prompts: list[str],
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    dependency_text = ", ".join(dependencies) if dependencies else "None"
+    figure_lines = []
+    for entry in figure_entries:
+        figure_lines.append(
+            f"- {entry['label']}: [{entry['caption']}]({entry['path']})"
+        )
+    discussion_lines = [f"- {prompt}" for prompt in discussion_prompts]
+    content = "\n".join(
+        [
+            f"# {title}",
+            "",
+            "## Objective",
+            objective,
+            "",
+            "## Dependency Context",
+            dependency_text,
+            "",
+            "## Configuration Table",
+            markdown_table(config_table),
+            "",
+            "## Result Summary Table",
+            markdown_table(summary_table),
+            "",
+            "## Comparison Table",
+            markdown_table(comparison_table),
+            "",
+            "## Figures",
+            *(figure_lines or ["- No figures were generated."]),
+            "",
+            "## Manual Discussion Prompts",
+            *(discussion_lines or ["- What message should the reader take from these metrics and plots?"]),
+            "",
+        ]
+    )
+    write_text(destination, content)
+    return destination
+
+
+def write_suite_report(
+    path: str | Path,
+    *,
+    title: str,
+    summary_table: list[dict[str, object]],
+    figure_entries: list[dict[str, str]],
+    experiment_links: list[dict[str, str]],
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    figure_lines = [f"- {entry['label']}: [{entry['caption']}]({entry['path']})" for entry in figure_entries]
+    experiment_lines = [f"- [{entry['label']}]({entry['path']})" for entry in experiment_links]
+    content = "\n".join(
+        [
+            f"# {title}",
+            "",
+            "## Experiment Index",
+            *(experiment_lines or ["- No experiment reports were generated."]),
+            "",
+            "## Summary Table",
+            markdown_table(summary_table),
+            "",
+            "## Figures",
+            *(figure_lines or ["- No suite-level figures were generated."]),
+            "",
+        ]
+    )
+    write_text(destination, content)
+    return destination
+
+
+
+================================================
+FILE: reporting/plots.py
+================================================
+from __future__ import annotations
+
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+from torchvision import datasets
+
+from simclr_analysis.evaluation import project_features_to_2d, sample_feature_indices
+from simclr_analysis.utils import ensure_directory
+
+
+def save_line_plot(
+    rows: list[dict[str, object]],
+    x_key: str,
+    series: list[tuple[str, str]],
+    path: str | Path,
+    *,
+    title: str,
+    ylabel: str,
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    fig, axis = plt.subplots(figsize=(8, 4.5))
+    x_values = [row[x_key] for row in rows]
+    for key, label in series:
+        y_values = [row[key] for row in rows if row.get(key) is not None]
+        valid_x = [row[x_key] for row in rows if row.get(key) is not None]
+        if not y_values:
+            continue
+        axis.plot(valid_x, y_values, marker="o", linewidth=2, label=label)
+    axis.set_title(title)
+    axis.set_xlabel(x_key.replace("_", " ").title())
+    axis.set_ylabel(ylabel)
+    axis.grid(True, alpha=0.3)
+    if len(series) > 1:
+        axis.legend()
+    fig.tight_layout()
+    fig.savefig(destination, dpi=180)
+    plt.close(fig)
+    return destination
+
+
+def save_confusion_matrix_plot(
+    confusion_matrix: torch.Tensor,
+    class_names: tuple[str, ...],
+    path: str | Path,
+    *,
+    title: str,
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    matrix = confusion_matrix.numpy()
+    fig, axis = plt.subplots(figsize=(8, 6))
+    image = axis.imshow(matrix, cmap="Blues")
+    axis.set_title(title)
+    axis.set_xlabel("Predicted class")
+    axis.set_ylabel("True class")
+    axis.set_xticks(range(len(class_names)))
+    axis.set_yticks(range(len(class_names)))
+    axis.set_xticklabels(class_names, rotation=45, ha="right")
+    axis.set_yticklabels(class_names)
+    for row_index in range(matrix.shape[0]):
+        for column_index in range(matrix.shape[1]):
+            axis.text(
+                column_index,
+                row_index,
+                str(matrix[row_index, column_index]),
+                ha="center",
+                va="center",
+                color="black",
+                fontsize=8,
+            )
+    fig.colorbar(image, ax=axis, fraction=0.046, pad=0.04)
+    fig.tight_layout()
+    fig.savefig(destination, dpi=180)
+    plt.close(fig)
+    return destination
+
+
+def save_bar_chart(
+    labels: list[str],
+    values: list[float],
+    path: str | Path,
+    *,
+    title: str,
+    ylabel: str,
+    rotation: int = 30,
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    fig, axis = plt.subplots(figsize=(8, 4.5))
+    positions = list(range(len(labels)))
+    axis.bar(positions, values, color="#3B82F6")
+    axis.set_title(title)
+    axis.set_ylabel(ylabel)
+    axis.set_xticks(positions)
+    axis.set_xticklabels(labels, rotation=rotation, ha="right")
+    axis.grid(True, axis="y", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(destination, dpi=180)
+    plt.close(fig)
+    return destination
+
+
+def save_embedding_projection_plot(
+    features: torch.Tensor,
+    labels: torch.Tensor,
+    class_names: tuple[str, ...],
+    path: str | Path,
+    *,
+    title: str,
+    max_examples: int,
+    seed: int,
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    indices = sample_feature_indices(int(features.size(0)), max_examples=max_examples, seed=seed)
+    sampled_features = features[indices]
+    sampled_labels = labels[indices]
+    projected = project_features_to_2d(sampled_features).numpy()
+
+    fig, axis = plt.subplots(figsize=(7, 5.5))
+    for class_index, class_name in enumerate(class_names):
+        mask = sampled_labels.numpy() == class_index
+        if not np.any(mask):
+            continue
+        axis.scatter(
+            projected[mask, 0],
+            projected[mask, 1],
+            s=12,
+            alpha=0.65,
+            label=class_name,
+        )
+    axis.set_title(title)
+    axis.set_xlabel("PC1")
+    axis.set_ylabel("PC2")
+    axis.grid(True, alpha=0.2)
+    axis.legend(fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(destination, dpi=180)
+    plt.close(fig)
+    return destination
+
+
+def save_augmentation_preview(
+    dataset: datasets.VisionDataset,
+    transform,
+    path: str | Path,
+    *,
+    title: str,
+    mean: tuple[float, float, float],
+    std: tuple[float, float, float],
+    num_samples: int,
+) -> Path:
+    destination = Path(path)
+    ensure_directory(destination.parent)
+    fig, axes = plt.subplots(2, max(1, num_samples // 2), figsize=(10, 4))
+    axes_array = np.atleast_1d(axes).reshape(2, -1)
+    for axis in axes_array.flat:
+        axis.axis("off")
+
+    for index in range(min(num_samples, len(dataset), axes_array.size)):
+        image, _ = dataset[index]
+        augmented = transform(image)
+        augmented = augmented.permute(1, 2, 0).numpy()
+        augmented = np.clip((augmented * np.array(std)) + np.array(mean), 0.0, 1.0)
+        axis = axes_array.flat[index]
+        axis.imshow(augmented)
+        axis.set_title(f"Sample {index + 1}", fontsize=9)
+    fig.suptitle(title)
+    fig.tight_layout()
+    fig.savefig(destination, dpi=180)
+    plt.close(fig)
+    return destination
+
+
+
+================================================
+FILE: trainers/__init__.py
+================================================
+from simclr_analysis.trainers.ssl import train_ssl
+from simclr_analysis.trainers.supervised import train_supervised
+
+__all__ = ["train_ssl", "train_supervised"]
+
+
+
+================================================
+FILE: trainers/ssl.py
+================================================
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+from tqdm.auto import tqdm
+
+from simclr_analysis.config import SSLConfig
+from simclr_analysis.evaluation import compute_knn_accuracy
+from simclr_analysis.losses import NTXentLoss
+from simclr_analysis.utils import append_csv_row, save_checkpoint
+
+
+def train_ssl(
+    model,
+    train_loader,
+    train_eval_loader,
+    test_eval_loader,
+    config: SSLConfig,
+    device: torch.device,
+    checkpoints_dir: Path,
+    metrics_path: Path | None = None,
+    batch_loss_path: Path | None = None,
+    knn_metrics_path: Path | None = None,
+):
+    optimizer = torch.optim.Adam(
+        model.parameters(),
+        lr=config.learning_rate,
+        weight_decay=config.weight_decay,
+    )
+    criterion = NTXentLoss(temperature=config.temperature)
+
+    history = []
+    best_knn_accuracy = -1.0
+    best_knn_epoch = 0
+    global_step = 0
+
+    for epoch in range(1, config.epochs + 1):
+        model.train()
+        total_loss = 0.0
+        total_examples = 0
+        progress_bar = tqdm(
+            train_loader,
+            desc=f"SSL epoch {epoch}/{config.epochs}",
+            leave=False,
+        )
+
+        for batch_index, (views, _) in enumerate(progress_bar, start=1):
+            view_a, view_b = views
+            view_a = view_a.to(device, non_blocking=device.type == "cuda")
+            view_b = view_b.to(device, non_blocking=device.type == "cuda")
+
+            optimizer.zero_grad(set_to_none=True)
+            _, projections_a = model(view_a)
+            _, projections_b = model(view_b)
+            loss = criterion(projections_a, projections_b)
+            loss.backward()
+            optimizer.step()
+
+            batch_size = int(view_a.size(0))
+            total_loss += float(loss.item()) * batch_size
+            total_examples += batch_size
+            global_step += 1
+            progress_bar.set_postfix(loss=f"{loss.item():.4f}")
+
+            if batch_loss_path is not None:
+                append_csv_row(
+                    batch_loss_path,
+                    {
+                        "epoch": epoch,
+                        "batch": batch_index,
+                        "global_step": global_step,
+                        "loss": float(loss.item()),
+                    },
+                    fieldnames=["epoch", "batch", "global_step", "loss"],
+                )
+
+        average_loss = total_loss / total_examples
+        row = {
+            "epoch": epoch,
+            "ssl_loss": average_loss,
+            "knn_accuracy": None,
+        }
+
+        should_run_knn = epoch % config.knn_every == 0 or epoch == config.epochs
+        if should_run_knn:
+            knn_accuracy = compute_knn_accuracy(
+                model,
+                train_eval_loader,
+                test_eval_loader,
+                device,
+                k=config.knn_k,
+                representation_source="encoder",
+            )
+            row["knn_accuracy"] = knn_accuracy
+            if knn_accuracy > best_knn_accuracy:
+                best_knn_accuracy = knn_accuracy
+                best_knn_epoch = epoch
+                save_checkpoint(
+                    checkpoints_dir / "ssl_best_knn.pt",
+                    {
+                        "epoch": epoch,
+                        "model_state_dict": model.state_dict(),
+                        "encoder_state_dict": model.encoder.state_dict(),
+                        "optimizer_state_dict": optimizer.state_dict(),
+                        "metrics": row,
+                    },
+                )
+            if knn_metrics_path is not None:
+                append_csv_row(
+                    knn_metrics_path,
+                    {
+                        "epoch": epoch,
+                        "knn_accuracy": knn_accuracy,
+                    },
+                    fieldnames=["epoch", "knn_accuracy"],
+                )
+
+        save_checkpoint(
+            checkpoints_dir / "ssl_last.pt",
+            {
+                "epoch": epoch,
+                "model_state_dict": model.state_dict(),
+                "encoder_state_dict": model.encoder.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "metrics": row,
+            },
+        )
+        history.append(row)
+        if metrics_path is not None:
+            append_csv_row(
+                metrics_path,
+                row,
+                fieldnames=["epoch", "ssl_loss", "knn_accuracy"],
+            )
+
+    return history, {"best_knn_accuracy": best_knn_accuracy, "best_knn_epoch": best_knn_epoch}
+
+
+
+================================================
+FILE: trainers/supervised.py
+================================================
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+from torch import nn
+from tqdm.auto import tqdm
+
+from simclr_analysis.config import SupervisedConfig
+from simclr_analysis.evaluation.classification import (
+    compute_confusion_matrix,
+    compute_per_class_metrics,
+    evaluate_classifier,
+)
+from simclr_analysis.utils import append_csv_row, save_checkpoint
+
+
+def train_supervised(
+    model,
+    train_loader,
+    test_loader,
+    config: SupervisedConfig,
+    device: torch.device,
+    checkpoints_dir: Path,
+    *,
+    metrics_path: Path | None = None,
+    batch_loss_path: Path | None = None,
+    class_names: tuple[str, ...] | None = None,
+):
+    optimizer = torch.optim.Adam(
+        model.parameters(),
+        lr=config.learning_rate,
+        weight_decay=config.weight_decay,
+    )
+    criterion = nn.CrossEntropyLoss()
+
+    history = []
+    best_accuracy = -1.0
+    best_epoch = 0
+    best_state_dict = None
+    global_step = 0
+    for epoch in range(1, config.epochs + 1):
+        model.train()
+        total_loss = 0.0
+        total_correct = 0
+        total_examples = 0
+        progress_bar = tqdm(
+            train_loader,
+            desc=f"Supervised epoch {epoch}/{config.epochs}",
+            leave=False,
+        )
+
+        for batch_index, (images, targets) in enumerate(progress_bar, start=1):
+            images = images.to(device, non_blocking=device.type == "cuda")
+            targets = targets.to(device, non_blocking=device.type == "cuda")
+
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(images)
+            loss = criterion(logits, targets)
+            loss.backward()
+            optimizer.step()
+
+            predictions = logits.argmax(dim=1)
+            batch_size = int(targets.size(0))
+            total_loss += float(loss.item()) * batch_size
+            total_correct += int((predictions == targets).sum().item())
+            total_examples += batch_size
+            global_step += 1
+            progress_bar.set_postfix(loss=f"{loss.item():.4f}")
+
+            if batch_loss_path is not None:
+                append_csv_row(
+                    batch_loss_path,
+                    {
+                        "epoch": epoch,
+                        "batch": batch_index,
+                        "global_step": global_step,
+                        "loss": float(loss.item()),
+                    },
+                    fieldnames=["epoch", "batch", "global_step", "loss"],
+                )
+
+        evaluation = evaluate_classifier(model, test_loader, device, criterion=criterion)
+        row = {
+            "epoch": epoch,
+            "train_loss": total_loss / total_examples,
+            "train_accuracy": 100.0 * total_correct / total_examples,
+            "test_loss": evaluation["average_loss"],
+            "test_accuracy": float(evaluation["accuracy"]),
+        }
+        history.append(row)
+        if metrics_path is not None:
+            append_csv_row(
+                metrics_path,
+                row,
+                fieldnames=list(row.keys()),
+            )
+
+        if row["test_accuracy"] > best_accuracy:
+            best_accuracy = row["test_accuracy"]
+            best_epoch = epoch
+            best_state_dict = {key: value.detach().cpu() for key, value in model.state_dict().items()}
+            save_checkpoint(
+                checkpoints_dir / "supervised_best.pt",
+                {
+                    "epoch": epoch,
+                    "model_state_dict": best_state_dict,
+                    "encoder_state_dict": model.encoder.state_dict(),
+                    "metrics": row,
+                },
+            )
+
+    if best_state_dict is None:
+        raise RuntimeError("supervised training did not produce a best checkpoint")
+    model.load_state_dict(best_state_dict)
+    final_evaluation = evaluate_classifier(model, test_loader, device, criterion=criterion)
+    predictions = final_evaluation["predictions"]
+    targets = final_evaluation["targets"]
+    num_classes = model.classifier.out_features
+    default_class_names = tuple(str(index) for index in range(num_classes))
+    resolved_class_names = class_names or default_class_names
+    confusion_matrix = compute_confusion_matrix(predictions, targets, num_classes)
+    per_class_metrics = compute_per_class_metrics(confusion_matrix, resolved_class_names)
+
+    summary = {
+        "best_test_accuracy": best_accuracy,
+        "best_epoch": best_epoch,
+        "test_loss": final_evaluation["average_loss"],
+        "per_class_metrics": per_class_metrics,
+    }
+    evaluation_details = {
+        "predictions": predictions,
+        "targets": targets,
+        "confusion_matrix": confusion_matrix,
+        "per_class_metrics": per_class_metrics,
+    }
+    save_checkpoint(
+        checkpoints_dir / "supervised_last.pt",
+        {
+            "epoch": config.epochs,
+            "model_state_dict": model.state_dict(),
+            "encoder_state_dict": model.encoder.state_dict(),
+            "metrics": history[-1],
+        },
+    )
+    return history, summary, evaluation_details
+
+
+
+================================================
+FILE: utils/__init__.py
+================================================
+from simclr_analysis.utils.io import (
+    append_csv_row,
+    ensure_directory,
+    read_csv,
+    read_json,
+    save_checkpoint,
+    write_csv,
+    write_json,
+    write_text,
+)
+from simclr_analysis.utils.repro import resolve_device, seed_worker, set_seed
+
+__all__ = [
+    "append_csv_row",
+    "ensure_directory",
+    "read_csv",
+    "read_json",
+    "resolve_device",
+    "save_checkpoint",
+    "seed_worker",
+    "set_seed",
+    "write_csv",
+    "write_json",
+    "write_text",
+]
+
+
+
+================================================
+FILE: utils/io.py
+================================================
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Iterable, Mapping
+
+import torch
+
+
+def ensure_directory(path: str | Path) -> Path:
+    directory = Path(path)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def write_json(path: str | Path, payload: Mapping[str, object]) -> None:
+    destination = Path(path)
+    destination.write_text(json.dumps(payload, indent=2) + "\n")
+
+
+def read_json(path: str | Path) -> dict[str, object]:
+    return json.loads(Path(path).read_text())
+
+
+def write_text(path: str | Path, content: str) -> None:
+    Path(path).write_text(content)
+
+
+def write_csv(path: str | Path, rows: Iterable[Mapping[str, object]]) -> None:
+    row_list = list(rows)
+    destination = Path(path)
+    if not row_list:
+        destination.write_text("")
+        return
+
+    fieldnames = list(row_list[0].keys())
+    with destination.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(row_list)
+
+
+def read_csv(path: str | Path) -> list[dict[str, str]]:
+    destination = Path(path)
+    if not destination.exists():
+        return []
+    with destination.open("r", newline="") as handle:
+        reader = csv.DictReader(handle)
+        return list(reader)
+
+
+def append_csv_row(path: str | Path, row: Mapping[str, object], fieldnames: list[str] | None = None) -> None:
+    destination = Path(path)
+    resolved_fieldnames = fieldnames or list(row.keys())
+    write_header = not destination.exists() or destination.stat().st_size == 0
+
+    with destination.open("a", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=resolved_fieldnames)
+        if write_header:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+def save_checkpoint(path: str | Path, payload: Mapping[str, object]) -> None:
+    destination = Path(path)
+    torch.save(dict(payload), destination)
+
+
+
+================================================
+FILE: utils/repro.py
+================================================
+from __future__ import annotations
+
+import random
+
+import torch
+
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def seed_worker(worker_id: int) -> None:
+    del worker_id
+    worker_seed = torch.initial_seed() % (2**32)
+    random.seed(worker_seed)
+
+
+def resolve_device(requested_device: str) -> torch.device:
+    if requested_device == "auto":
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            return torch.device("mps")
+        return torch.device("cpu")
+
+    device = torch.device(requested_device)
+    if device.type == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available.")
+    if device.type == "mps" and not getattr(torch.backends, "mps", None):
+        raise RuntimeError("MPS was requested but this PyTorch build does not expose it.")
+    if device.type == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("MPS was requested but is not available.")
+    return device
+
+

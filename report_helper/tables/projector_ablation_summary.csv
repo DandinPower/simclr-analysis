@@ -1,0 +1,4 @@
+label,contrastive_output,eval_feature,feature_dim,knn_accuracy,linear_probe_accuracy,probe_delta
+Default SimCLR,projector,encoder,512,87.9,88.66,0.0
+No projector,encoder,encoder,512,84.65,84.0,-4.659999999999997
+Projector representation,projector,projector,128,86.21,86.65,-2.009999999999991

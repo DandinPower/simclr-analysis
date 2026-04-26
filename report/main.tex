@@ -119,34 +119,234 @@
 \title{Artificial Intelligence Project \#2 Self Supervised Learning Report}
 \author[1]{414551003 Yong-Cheng Liaw}
 \affil[1]{National Yang Ming Chiao Tung University}
-\date{2026.04.24}
+\date{2026.05.03}
 
 \begin{document}
 \thispagestyle{firststyle}
 \vspace*{-20pt}
 \maketitle
 
-\section{research question and motivation}
+\section{Research Question and Motivation}
 
-\section{research method}
+Self-supervised learning is important because it can learn useful image representations without requiring manual class labels for every training image. This is valuable because labeling data is often expensive, slow, and hard to scale. If a model can learn general visual features from unlabeled data, then only a smaller amount of labeled data may be needed later for downstream tasks.
+
+In this project, I study this idea using SimCLR~\cite{chen2020simple} on CIFAR-10~\cite{krizhevsky2009learning}. The main research question is: how well can a self-supervised ResNet-18 learn representations compared with supervised learning from scratch, and which design choices make the representation better or worse? This question matters because SSL performance cannot be judged only from the contrastive loss. A lower SSL loss does not always mean the learned representation is useful for classification.
+
+To answer this question, this project evaluates the learned encoder with kNN monitoring and linear probing. It also compares SSL with a supervised baseline and a random frozen backbone lower bound. Beyond the baseline result, the project uses ablation studies to test the effect of augmentation strength, temperature, batch size, projector design, representation choice, and transfer to other datasets. These experiments help show not only whether SSL works, but also which parts of the method are most important for making it work.
+
+\section{Research Method}
+
+\subsection{Implementation Environment}
+
+The experiments were implemented in Python using PyTorch and Torchvision. The recorded experiment metadata shows Python 3.13.9, PyTorch 2.11.0+cu128, and Torchvision 0.26.0+cu128. Torchvision was used for both dataset loading and the ResNet-18 model definition. Other helper libraries included NumPy, Matplotlib, scikit-learn, and tqdm for numerical work, plotting, evaluation support, and progress display.
+
+\subsection{AI Assistance}
+
+I used Codex with GPT-5.4 and GPT-5.5 as programming assistance during development. The AI tool helped produce skeleton code and suggest implementation structure. I then refined each component manually, checked the model design and training logic against the project requirements, and adjusted the experiments for the final analysis.
+
+For the report part, I first digest the results and come up with insights, then use AI to transform my insights into figures using matplotlib. I then write descriptions of the insights and use AI to improve my grammar and wording.
+
+\subsection{Dataset}
+
+The main dataset was CIFAR-10~\cite{krizhevsky2009learning}. It was loaded through \texttt{torchvision.datasets.CIFAR10} with \texttt{download=True}, so the dataset was downloaded by Torchvision into the local \texttt{data} directory when needed. For self-supervised training, each source image was transformed into two augmented views. The default augmentation pipeline used random resized crop, horizontal flip, color jitter, random grayscale, Gaussian blur, tensor conversion, and CIFAR-10 normalization.
+
+The supervised baseline and linear probing evaluation also used CIFAR-10. The supervised baseline used random crop and horizontal flip during training, and only tensor conversion plus normalization during evaluation. Transfer learning experiments used STL-10~\cite{coates2011analysis}, Food-101~\cite{bossard2014food101}, and Flowers-102~\cite{nilsback2008automated}, also loaded from Torchvision datasets with \texttt{download=True}.
+
+\subsection{Model, Training, and Experiment Settings}
+
+The encoder was a Torchvision ResNet-18 trained from scratch with \texttt{resnet18(weights=None)}. To fit CIFAR-10, the first convolution was changed to a \texttt{3x3} convolution with stride \texttt{1} and padding \texttt{1}, the first max-pooling layer was replaced by an identity layer, and the final fully connected layer was replaced by an identity layer. This made the encoder output a 512-dimensional feature vector after global average pooling. For SimCLR, a two-layer projector \texttt{512 -> 512 -> 128} with a ReLU activation was attached after the encoder. Downstream evaluation normally used the encoder output rather than the projector output.
+
+The self-supervised model was trained with NT-Xent contrastive loss. Each image produced two augmented views, which were encoded, projected, normalized, and compared with pairwise cosine similarity. The baseline SSL setting used Adam with learning rate \texttt{3e-4}, weight decay \texttt{1e-6}, temperature \texttt{0.5}, 600 epochs, and batch size 512. These values were stored in the experiment configuration, so the ablation studies could change the temperature, batch size, augmentation strength, projector setting, representation source, and number of epochs without changing the training code.
+
+Representation quality was monitored with kNN classification using encoder features, \texttt{k=20}, and evaluation every 5 epochs. The main downstream metric was linear probing: encoder features were cached, the encoder was frozen, and only a linear classifier was trained with Adam using learning rate \texttt{1e-3} and weight decay \texttt{1e-6}. The SSL model was compared with a supervised ResNet-18 trained from scratch on CIFAR-10 and with a random frozen backbone lower bound. Additional ablations tested augmentation choices, temperatures \texttt{0.1} and \texttt{5.0}, smaller batch sizes from 256 to 32, projector variants, and transfer to STL-10, Food-101, and Flowers-102 using checkpoints trained in this project.
 
 \section{Experiment and Discussion}
 
-\subsection{SSL and SL comparison}
+\subsection{SSL and SL Comparison}
 
-\subsection{Random Fronzen Backbone}
+\begin{table}[htbp]
+  \centering
+  \caption{CIFAR-10 downstream comparison between SimCLR and supervised training. The table was regenerated from the recorded result files using the helper script in \texttt{report\_helper}.}
+  \label{tab:ssl_sl_summary}
+  \input{../report_helper/tables/ssl_sl_summary.tex}
+\end{table}
+
+This experiment compares the label-free SimCLR encoder with a supervised ResNet-18 trained from scratch on the same CIFAR-10 training set. The motivation is to measure whether SSL learns a useful representation, not whether it can beat a model that directly optimizes the class labels. If SimCLR works well, the frozen encoder with a linear probe should be much better than chance and should approach the supervised baseline. Since the supervised model uses labels during all 600 epochs, I expected it to reach a higher final test accuracy.
+
+The result matches this expectation, as shown in Table~\ref{tab:ssl_sl_summary} and Figure~\ref{fig:ssl_sl_accuracy_gap}. The SimCLR encoder reached a best kNN monitor accuracy of 87.90\% at epoch 580, showing that the representation improved steadily during SSL pretraining. After freezing the encoder, linear probing reached 88.66\% test accuracy. The supervised ResNet-18 reached 92.63\%, so direct label training was better by 3.97 percentage points. This gap is meaningful, but it is not large enough to suggest that SSL failed. The SSL model recovered 95.7\% of the supervised accuracy while using labels only in the final linear probe.
+
+The per-class analysis in Figure~\ref{fig:ssl_sl_accuracy_gap} gives a clearer explanation than the headline accuracy alone. Both methods performed well on classes with strong global shape or texture cues, such as automobile, ship, and truck. The supervised model gained most on visually diverse animal classes. This suggests that SimCLR learned broadly useful CIFAR-10 features, but the frozen representation still missed some class-specific boundaries that direct supervised training could tune end to end.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/ssl_sl_accuracy_and_class_gap.pdf}
+  \caption{Best downstream accuracy and per-class accuracy gap. Positive values on the right mean the supervised model was better for that class. The largest SSL weakness appears on animal classes, especially dog and cat, while ship has almost no gap.}
+  \label{fig:ssl_sl_accuracy_gap}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/ssl_encoder_probe_gain.pdf}
+  \caption{Encoder-stage representation quality compared with the final linear probe. The SSL kNN monitor is only 0.76 percentage points below the linear-probe result, so the linear probe mostly inherits the encoder representation rather than creating a large new gain.}
+  \label{fig:ssl_encoder_probe_gain}
+\end{figure}
+
+Another important observation is shown in Figure~\ref{fig:ssl_encoder_probe_gain}. The kNN monitor during encoder training was already very close to the final linear-probe result. The best kNN accuracy was 87.90\%, while the best linear-probe accuracy was 88.66\%. This difference is only 0.76 percentage points. This suggests that most of the useful classification information was learned during the SSL encoder training stage. Linear probing mainly inherited the representation and made a small supervised adjustment through the final classifier.
+
+\subsection{Random Frozen Backbone}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Random frozen backbone lower bound compared with the SSL encoder. The class standard deviation and class range are computed from per-class CIFAR-10 accuracy.}
+  \label{tab:random_frozen_summary}
+  \input{../report_helper/tables/random_frozen_summary.tex}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/random_vs_ssl_projection_and_accuracy.pdf}
+  \caption{Overall accuracy and feature projection for random frozen features and SSL encoder features. The random encoder gives poor accuracy and weak class separation, while the SSL encoder produces a feature space that is much easier for a linear classifier to use.}
+  \label{fig:random_projection_accuracy}
+\end{figure}
+
+This experiment uses a randomly initialized ResNet-18 encoder and freezes it before training the linear probe. The motivation is to check whether the linear probe itself can explain the good SSL result. If the probe is doing most of the work, then a random frozen encoder should still give strong accuracy. I expected the random backbone to be better than pure chance because convolution and pooling still give some image structure, but it should be much worse than the SSL encoder because it has not learned useful invariances from the data.
+
+The result in Table~\ref{tab:random_frozen_summary} and Figure~\ref{fig:random_projection_accuracy} shows that the random frozen backbone is a weak representation. Its linear probe reached only 40.85\% accuracy, while the SSL encoder reached 88.66\%. The feature projection gives the reason visually. Random features form loose and mixed groups, while SSL features show clearer class structure. This also supports the observation in Figure~\ref{fig:ssl_encoder_probe_gain}: the linear probe only improved the SSL kNN monitor by 0.76 percentage points, so the main classification ability came from the encoder representation instead of from the linear classifier.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.73\textwidth]{../report_helper/figures/random_vs_ssl_class_stability.pdf}
+  \caption{Per-class accuracy stability for the random frozen backbone and the SSL encoder. The random backbone has a much wider class-to-class spread, while SSL gives consistently stronger accuracy across CIFAR-10 classes.}
+  \label{fig:random_class_stability}
+\end{figure}
+
+The second insight is that the random backbone is not only weaker, but also much less stable across classes. Figure~\ref{fig:random_class_stability} shows that the random encoder depends strongly on the class. Bird accuracy is only 13.8\%, while ship accuracy is 56.7\%. In contrast, the SSL encoder ranges from 76.4\% on cat to 96.1\% on automobile. The random backbone has a per-class standard deviation of 12.12 and a range of 42.90 points, compared with 6.96 and 19.70 points for SSL. This means SSL does not just raise the average accuracy. It also makes the representation more reliable across different visual categories.
 
 \subsection{Ablation: Types and strengths of augmentation}
 
+\begin{table}[htbp]
+  \centering
+  \caption{Augmentation ablation summary. Delta is measured against the full SimCLR augmentation pipeline using final linear-probe accuracy.}
+  \label{tab:augmentation_summary}
+  \input{../report_helper/tables/augmentation_summary.tex}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/augmentation_quality_overview.pdf}
+  \caption{Augmentation quality overview. The left panel ranks final linear-probe accuracy, and the right panel shows kNN monitor accuracy during SSL pretraining. Removing color and grayscale causes the large quality drop, while removing blur alone has little effect.}
+  \label{fig:augmentation_quality_overview}
+\end{figure}
+
+This ablation studies which augmentation choice has the strongest effect on SimCLR representation quality. The motivation is that SSL does not receive class labels, so the augmentation pipeline partly defines what the model should treat as the same image. I expected crop and flip to teach spatial invariance, color jitter and grayscale to stop the model from using simple color matching shortcuts, and Gaussian blur to have a smaller effect because CIFAR-10 images are already small and low resolution.
+
+The result in Table~\ref{tab:augmentation_summary} and Figure~\ref{fig:augmentation_quality_overview} shows that appearance augmentation matters much more than Gaussian blur. Removing Gaussian blur changed the linear-probe accuracy from 88.66\% to 88.63\%, which is almost no change. Weakening the color jitter improved the best kNN monitor accuracy from 87.90\% to 88.58\% and improved the final linear probe from 88.66\% to 89.30\%. This suggests that the default color jitter was slightly too strong for \texttt{32x32} CIFAR-10 images. In contrast, using only crop and horizontal flip dropped the linear-probe accuracy to 66.66\%. Since the no-blur setting stayed almost equal to the full setting, most of this drop should come from removing color jitter and grayscale rather than from removing blur.
+
+The loss values give another useful lesson. The crop-and-flip-only run had the lowest final NT-Xent loss, 5.016, but it also had the worst kNN and linear-probe accuracy. This means the contrastive task became easier, but the easier task did not force the encoder to learn class-useful features. Overall, the most important augmentation type in this experiment is the color and grayscale appearance family. Gaussian blur is not important for this CIFAR-10 setup, while a moderate color jitter strength gives the best representation quality.
+
 \subsection{Ablation: Temperature}
+
+This ablation studies the temperature value in the NT-Xent loss. The temperature controls how strongly the softmax emphasizes the highest similarity scores. A very low temperature makes the contrastive classification sharper, while a very high temperature makes the similarity distribution flatter. I expected the default value \texttt{0.5} to be more balanced, because \texttt{0.1} may make the model focus too strongly on small similarity differences and \texttt{5.0} may make positive and negative pairs too weakly separated.
+
+Table~\ref{tab:temperature_summary} and Figure~\ref{fig:temperature_loss_knn_probe} show that temperature changes both the speed and the final quality of SSL learning. Lowering the temperature to \texttt{0.1} made the contrastive task sharper, so it improved faster in the first few kNN checks. At epoch 15, temperature \texttt{0.1} reached 66.72\% kNN accuracy, while the default temperature \texttt{0.5} reached 62.46\%. This supports the idea that a stronger contrastive target can make the model move faster at the start.
+
+However, the same low-temperature run also reached its ceiling earlier. It had the smallest final NT-Xent loss, only 0.672, but it reached 80\% kNN later than the default run, at epoch 130 instead of epoch 100. Its best kNN accuracy was 86.12\%, and its linear-probe accuracy was 86.82\%, which is 1.84 percentage points below the default temperature. In contrast, the default temperature \texttt{0.5} had a much higher final loss of 5.189, but it produced the best representation, with 87.90\% best kNN accuracy and 88.66\% linear-probe accuracy.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Temperature ablation summary. Delta is measured against the default temperature \texttt{0.5} using final linear-probe accuracy. The kNN@15 column measures early learning speed, and the 80\% kNN column reports the first SSL epoch where the kNN monitor reached 80\%.}
+  \label{tab:temperature_summary}
+  \input{../report_helper/tables/temperature_summary.tex}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/temperature_loss_knn_probe.pdf}
+  \caption{Temperature ablation curves. The loss panel shows that the NT-Xent loss scale changes strongly with temperature. The early kNN panel shows that temperature \texttt{0.1} starts faster, while the full kNN panel shows that temperature \texttt{0.5} overtakes it and gives the strongest final representation.}
+  \label{fig:temperature_loss_knn_probe}
+\end{figure}
+
+The high-temperature run gives the opposite failure mode. With temperature \texttt{5.0}, the final SSL loss stayed high at 6.748 and the kNN curve improved more slowly. It needed 300 epochs to reach 80\% kNN accuracy and reached only 83.98\% best kNN accuracy, although the final linear probe still reached 86.23\%. Overall, this ablation supports the warning from the project requirement: the SSL loss curve is not enough to judge representation quality. The kNN monitor and linear probe are more reliable signals for choosing the temperature.
 
 \subsection{Ablation: Batch Size}
 
-\subsection{Ablation: No Projector Head}
+This ablation studies how the SSL batch size changes SimCLR learning. In SimCLR, a batch of size \(B\) creates \(2B\) augmented views, so each anchor is compared with \(2B - 2\) negative samples. The motivation is that larger batches should make the contrastive task richer because the model sees more negative examples in each update. If negative-sample count were the only important factor, I expected batch size 512 to give the best representation.
 
-\subsection{Ablation: Use Projector Outputs as Representation}
+The result is more complex, as shown in Table~\ref{tab:batch_size_summary} and Figure~\ref{fig:batch_size_tradeoff}. Batch size 512 was strong, but it was not the best setting. Batch size 64 gave the highest linear-probe accuracy, 89.48\%, compared with 88.66\% for batch size 512. Batch size 128 gave the highest kNN monitor accuracy, 88.38\%, compared with 87.90\% for batch size 512. This means that the best result came from a middle batch size, not from the largest batch size.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Batch-size ablation summary. Negative count is computed as \(2B - 2\), and SSL updates are counted from the recorded mini-batch loss file. Delta is measured against the batch-size 512 baseline using linear-probe accuracy.}
+  \label{tab:batch_size_summary}
+  \begin{adjustbox}{max width=\linewidth}
+  \input{../report_helper/tables/batch_size_summary.tex}
+  \end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/batch_size_tradeoff.pdf}
+  \caption{Batch-size tradeoff. The left panel shows that the best probe and best kNN results occur at middle batch sizes. The right panel shows the kNN monitor curves during SSL pretraining. Smaller batches have fewer negatives per update, but they also make more optimizer updates in the same 600-epoch schedule.}
+  \label{fig:batch_size_tradeoff}
+\end{figure}
+
+Batch size 32 shows the limit of this pattern. It had only 62 negatives per anchor and dropped to 87.23\% best kNN accuracy, although its linear probe still reached 88.71\%. This suggests that making the batch too small starts to remove useful negative examples. At the same time, the final NT-Xent loss became smaller as batch size decreased, from 5.189 at batch size 512 to 2.448 at batch size 32. This does not mean the smallest batch learned the best representation. It mainly shows again that the contrastive loss scale is not enough to judge downstream quality.
+
+A likely reason is the fixed epoch budget. Batch size 512 had about 58.2k SSL updates in 600 epochs, while batch size 64 had about 468.6k updates. Therefore this experiment compares both negative-sample count and optimization budget at the same time. The result does not prove that large batches are bad. Instead, it suggests that a larger batch may need more epochs, a different learning-rate schedule, or more compute to show its expected advantage. In this project, 600 epochs was already close to my practical resource limit, so I did not run longer large-batch training. If I had more time and compute resources, I would compare the batch sizes again with matched update counts or with a schedule tuned for the larger batch.
+
+\subsection{Ablation: No Projector Head or Use Projector Outputs as Representation}
+
+This ablation studies the role of the SimCLR projector head. In the normal setting, the encoder output is passed into the projector for the NT-Xent loss, but the projector is discarded for downstream evaluation. The motivation is to check whether the projector is only an extra layer, or whether it helps protect the encoder representation from becoming too specialized for the contrastive pretraining task. I expected two weaker results: removing the projector should hurt because the NT-Xent loss is applied directly to the final representation, and using projector outputs should also hurt because the projector is optimized for instance matching rather than class separation.
+
+Table~\ref{tab:projector_ablation_summary} and Figure~\ref{fig:projector_ablation_diagnostics} show that the default SimCLR design is the best setting. The default model used the projector during SSL training but evaluated the 512-dimensional encoder feature, reaching 87.90\% kNN accuracy and 88.66\% linear-probe accuracy. Removing the projector dropped the best kNN accuracy to 84.65\% and the linear-probe accuracy to 84.00\%, a loss of 4.66 percentage points. The kNN curve also stayed below the default curve for almost all of SSL training, so the problem was not only the final probe classifier.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Projector ablation summary. For the default and no-projector settings, kNN is the best SSL kNN monitor accuracy. For the projector-representation setting, kNN is measured once using the final projector outputs from the baseline checkpoint. Delta is measured against the default encoder representation using linear-probe accuracy.}
+  \label{tab:projector_ablation_summary}
+  \begin{adjustbox}{max width=\linewidth}
+  \input{../report_helper/tables/projector_ablation_summary.tex}
+  \end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/projector_ablation_diagnostics.pdf}
+  \caption{Projector ablation diagnostics. The left panel compares SSL kNN learning with and without the projector. The middle panel compares kNN and linear-probe accuracy across the three representation choices. The right panel shows the per-class accuracy drop relative to the default encoder representation.}
+  \label{fig:projector_ablation_diagnostics}
+\end{figure}
+
+Using the projector output as the downstream representation gave an intermediate result. This setting reused the baseline trained model, but evaluated the 128-dimensional projector output instead of the 512-dimensional encoder output. It reached 86.65\% linear-probe accuracy, which is 2.01 points below the default encoder representation. This means the projector output is still useful, but it is less suitable as the final representation than the encoder feature.
+
+The per-class result gives a clearer interpretation. When the projector was removed, animal classes lost much more accuracy than vehicle or object classes. Dog dropped by 14.0 points and bird dropped by 9.3 points, while ship and truck dropped by only 2.0 points. The average no-projector drop was 6.85 points for animal classes but only 1.37 points for the other classes. This suggests that the projector helps the encoder keep more semantic information, especially for classes where fine visual differences matter. Overall, the projector is useful during SSL training, but the encoder output remains the better representation for downstream evaluation.
 
 \subsection{Ablation: Transfer Learning}
+
+This experiment tests whether the CIFAR-10 encoders learned features that can transfer to new target datasets. The transfer setting freezes the encoder and trains only a linear classifier on STL-10, Food-101, and Flowers-102. The motivation is different from the earlier CIFAR-10 linear probe. Here the target labels and image distributions are different from the pretraining task, so a good result means the encoder learned more general visual structure instead of only memorizing CIFAR-10 class boundaries.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Transfer learning summary across STL-10, Food-101, and Flowers-102. All values are recomputed from linear-probe metric files. The gap-closed column measures how much of the random-to-supervised transfer gap is recovered by the SSL encoder.}
+  \label{tab:transfer_learning_summary}
+  \begin{adjustbox}{max width=\linewidth}
+  \input{../report_helper/tables/transfer_learning_summary.tex}
+  \end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../report_helper/figures/transfer_learning_overview.pdf}
+  \caption{Transfer learning overview. The left panel compares frozen encoder accuracy across the transfer suite. The middle panel shows that SSL recovers most of the gap between random and supervised encoders. The right panel shows that the SSL gain over random is broad across target classes, while the supervised advantage over SSL is much smaller.}
+  \label{fig:transfer_learning_overview}
+\end{figure}
+
+I expected the random frozen encoder to give the weakest transfer result, because it only provides untrained convolutional features. I also expected the SSL encoder to transfer well if SimCLR learned general shape, texture, and appearance features from unlabeled CIFAR-10 images. The supervised CIFAR-10 encoder could still be slightly stronger because it was trained end to end with labels, but a small gap would mean that SSL learned a representation that is almost as reusable.
+
+The result in Table~\ref{tab:transfer_learning_summary} and Figure~\ref{fig:transfer_learning_overview} supports this expectation. Across the three transfer datasets, the SSL encoder improved over the random frozen encoder by 23.08 percentage points on average. At the same time, it stayed close to the supervised CIFAR-10 encoder. The average SSL transfer accuracy was 44.12\%, compared with 46.74\% for the supervised encoder, so SSL reached 93.94\% of the supervised transfer accuracy. Measured as progress from random features to supervised features, SSL closed 88.99\% of the gap on average.
+
+The most important insight is that the ranking is stable across the full transfer suite. Random features are always the lower bound, SSL is always much better than random, and supervised pretraining remains the best encoder by a small margin. The supervised advantage over SSL is only 2.62 points on average, while the SSL advantage over random is almost nine times larger. This means the main transfer benefit comes from learning the encoder representation, not from the final linear classifier.
+
+The class-level view in Figure~\ref{fig:transfer_learning_overview} shows that this is not caused by only a few easy classes. Across 213 target classes, SSL beats random on 195 classes, or 91.5\%. SSL also matches or exceeds the supervised encoder on 102 classes, or 47.9\%. This does not mean SSL is always better than supervised learning, because the supervised encoder still has the higher average accuracy. It does show that the SSL encoder transfers broadly, and that the remaining supervised advantage is small and uneven rather than a large failure of the SSL representation.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
@@ -155,12 +355,12 @@
 \appendix
 \section{Appendix}
 
-This appendix lists the source code used for the SimCLR analysis, 
+This appendix lists the source code used for the SimCLR analysis.
 
 \subsection{\texttt{simclr\_analysis} Source Bundle}
 \lstinputlisting[
   style=appendixcode,
-  caption={Source code for the \texttt{simclr\_analysis} package, \texttt{full\_analysis.sh}, and report helper.},
+  caption={Source code bundle generated by \texttt{gitingest} for the \texttt{simclr\_analysis} package.},
   label={lst:simclr_analysis_source}
 ]{source_code.txt}
 

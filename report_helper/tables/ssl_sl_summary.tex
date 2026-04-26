@@ -1,0 +1,10 @@
+\begin{tabular}{llrr}
+\toprule
+Method & Evaluation & Best epoch & Accuracy (\%)\\
+\midrule
+SimCLR encoder + linear probe & frozen encoder, linear probe & 38 & 88.66\\
+Supervised ResNet-18 & end-to-end labels & 600 & 92.63\\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}\par{\small Accuracy gap: 3.97 percentage points. The SSL linear probe reaches 95.7\% of the supervised accuracy.}

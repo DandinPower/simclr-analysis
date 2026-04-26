@@ -1,0 +1,5 @@
+label,changed_transform,final_ssl_loss,best_knn_accuracy,linear_probe_accuracy,probe_delta
+Full augmentation,none,5.188538305538216,87.9,88.66,0.0
+No Gaussian blur,blur off,5.172877483761187,87.86,88.63,-0.030000000000001137
+Weak color jitter,color jitter half strength,5.141061360074072,88.58,89.3,0.6400000000000006
+Crop and flip only,"no color, grayscale, or blur",5.016115488465299,61.23,66.66,-22.0

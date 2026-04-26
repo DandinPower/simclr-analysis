@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_stl10_ssl",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on stl10 using the SSL-pretrained encoder.",
+  "objective": "Measure transfer performance on stl10 using the frozen SSL encoder.",
+  "dataset": "stl10",
+  "dependencies": [
+    "ssl_baseline"
+  ],
+  "comparison_targets": [
+    "transfer_stl10_sl",
+    "transfer_stl10_random"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 75.5875,
+    "linear_probe_best_epoch": 83,
+    "linear_probe_representation_source": "encoder"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_food101_ssl",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on food101 using the SSL-pretrained encoder.",
+  "objective": "Measure transfer performance on food101 using the frozen SSL encoder.",
+  "dataset": "food101",
+  "dependencies": [
+    "ssl_baseline"
+  ],
+  "comparison_targets": [
+    "transfer_food101_sl",
+    "transfer_food101_random"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 21.211881188118813,
+    "linear_probe_best_epoch": 40,
+    "linear_probe_representation_source": "encoder"
+  }
+}

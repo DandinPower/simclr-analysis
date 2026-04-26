@@ -1,0 +1,9 @@
+metric,value
+batch_size,512
+temperature,0.5
+use_projector,True
+ssl_best_knn_accuracy,87.9
+ssl_best_knn_epoch,580
+linear_probe_best_test_accuracy,88.66
+linear_probe_best_epoch,38
+linear_probe_representation_source,encoder

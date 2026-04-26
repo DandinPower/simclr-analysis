@@ -1,0 +1,3 @@
+experiment,primary_metric,secondary_metric,dataset
+ssl_aug_weak_color,89.3,88.58,cifar10
+ssl_baseline,88.66,87.9,cifar10

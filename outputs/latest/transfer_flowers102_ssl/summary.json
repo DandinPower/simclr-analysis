@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_flowers102_ssl",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on flowers102 using the SSL-pretrained encoder.",
+  "objective": "Measure transfer performance on flowers102 using the frozen SSL encoder.",
+  "dataset": "flowers102",
+  "dependencies": [
+    "ssl_baseline"
+  ],
+  "comparison_targets": [
+    "transfer_flowers102_sl",
+    "transfer_flowers102_random"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 35.550496015612296,
+    "linear_probe_best_epoch": 258,
+    "linear_probe_representation_source": "encoder"
+  }
+}

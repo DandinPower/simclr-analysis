@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_flowers102_sl",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on flowers102 using the supervised encoder.",
+  "objective": "Measure transfer performance on flowers102 using the frozen supervised encoder.",
+  "dataset": "flowers102",
+  "dependencies": [
+    "sl_baseline"
+  ],
+  "comparison_targets": [
+    "transfer_flowers102_ssl",
+    "transfer_flowers102_random"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 38.60790372418279,
+    "linear_probe_best_epoch": 460,
+    "linear_probe_representation_source": "encoder"
+  }
+}

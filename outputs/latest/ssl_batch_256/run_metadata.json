@@ -1,0 +1,15 @@
+{
+  "experiment_name": "ssl_batch_256",
+  "experiment_type": "ssl",
+  "device": "cuda",
+  "seed": 42,
+  "command": "/net/home/liaw/NYCU-Course/simclr-analysis/simclr_analysis/recipes/run_experiment.py --experiment ssl_batch_256 --ssl-epochs 600 --batch-size-grid 512,256,128,64,32 --linear-probe-batch-size 512 --output-root outputs/latest --device cuda",
+  "python_version": "3.13.9",
+  "torch_version": "2.11.0+cu128",
+  "torchvision_version": "0.26.0+cu128",
+  "dependencies": [],
+  "status": "completed",
+  "started_at_unix": 1777107361.263063,
+  "ended_at_unix": 1777115204.844388,
+  "duration_seconds": 7843.581325054169
+}

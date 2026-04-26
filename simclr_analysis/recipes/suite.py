@@ -29,11 +29,11 @@ from simclr_analysis.data import (
     CIFAR10_CLASS_NAMES,
     CIFAR10_MEAN,
     CIFAR10_STD,
-    STL10_CLASS_NAMES,
     build_cifar10_dataloaders,
     build_cifar10_supervised_dataloaders,
     build_ssl_transform,
-    build_stl10_dataloaders,
+    build_transfer_dataloaders,
+    transfer_dataset_key,
 )
 from simclr_analysis.evaluation import compute_knn_accuracy, extract_features, train_linear_probe
 from simclr_analysis.losses import NTXentLoss
@@ -215,44 +215,49 @@ def build_manifest(
         evaluation_representation_source="projector",
     )
 
+    transfer_key = transfer_dataset_key(base.transfer.dataset_name)
+    transfer_ssl_name = f"transfer_{transfer_key}_ssl"
+    transfer_sl_name = f"transfer_{transfer_key}_sl"
+    transfer_random_name = f"transfer_{transfer_key}_random"
+
     transfer_ssl = deepcopy(base)
-    manifest["transfer_stl10_ssl"] = _make_spec(
+    manifest[transfer_ssl_name] = _make_spec(
         transfer_ssl,
         output_root_path,
-        name="transfer_stl10_ssl",
+        name=transfer_ssl_name,
         experiment_type="transfer_probe",
-        description="Transfer linear probe on STL-10 using the SSL-pretrained encoder.",
-        objective="Measure transfer performance on STL-10 using the frozen SSL encoder.",
+        description=f"Transfer linear probe on {transfer_key} using the SSL-pretrained encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the frozen SSL encoder.",
         dependencies=("ssl_baseline",),
-        comparison_targets=("transfer_stl10_sl", "transfer_stl10_random"),
+        comparison_targets=(transfer_sl_name, transfer_random_name),
         pretrained_experiment="ssl_baseline",
         pretrained_checkpoint="ssl_last.pt",
     )
 
     transfer_sl = deepcopy(base)
-    manifest["transfer_stl10_sl"] = _make_spec(
+    manifest[transfer_sl_name] = _make_spec(
         transfer_sl,
         output_root_path,
-        name="transfer_stl10_sl",
+        name=transfer_sl_name,
         experiment_type="transfer_probe",
-        description="Transfer linear probe on STL-10 using the supervised encoder.",
-        objective="Measure transfer performance on STL-10 using the frozen supervised encoder.",
+        description=f"Transfer linear probe on {transfer_key} using the supervised encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the frozen supervised encoder.",
         dependencies=("sl_baseline",),
-        comparison_targets=("transfer_stl10_ssl", "transfer_stl10_random"),
+        comparison_targets=(transfer_ssl_name, transfer_random_name),
         pretrained_experiment="sl_baseline",
         pretrained_checkpoint="supervised_best.pt",
     )
 
     transfer_random = deepcopy(base)
-    manifest["transfer_stl10_random"] = _make_spec(
+    manifest[transfer_random_name] = _make_spec(
         transfer_random,
         output_root_path,
-        name="transfer_stl10_random",
+        name=transfer_random_name,
         experiment_type="transfer_probe",
-        description="Transfer linear probe on STL-10 using the random frozen encoder.",
-        objective="Measure transfer performance on STL-10 using the random frozen encoder lower bound.",
+        description=f"Transfer linear probe on {transfer_key} using the random frozen encoder.",
+        objective=f"Measure transfer performance on {transfer_key} using the random frozen encoder lower bound.",
         dependencies=("random_frozen_backbone",),
-        comparison_targets=("transfer_stl10_ssl", "transfer_stl10_sl"),
+        comparison_targets=(transfer_ssl_name, transfer_sl_name),
         pretrained_experiment="random_frozen_backbone",
         pretrained_checkpoint="random_encoder.pt",
     )
@@ -449,7 +454,6 @@ def _run_ssl_experiment(
         train_loader=dataloaders.train_eval,
         test_loader=dataloaders.test_eval,
         config=spec.linear_probe,
-        batch_size=spec.data.batch_size,
         device=device,
         checkpoints_dir=checkpoints_dir,
         metrics_path=experiment_dir / "linear_probe_metrics.csv",
@@ -469,6 +473,7 @@ def _run_ssl_experiment(
         "comparison_targets": list(spec.comparison_targets),
         "metrics": {
             "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
             "temperature": spec.ssl.temperature,
             "use_projector": spec.ssl.use_projector,
             "ssl_best_knn_accuracy": ssl_summary["best_knn_accuracy"],
@@ -576,7 +581,6 @@ def _run_random_probe_experiment(
         train_loader=dataloaders.train_eval,
         test_loader=dataloaders.test_eval,
         config=spec.linear_probe,
-        batch_size=spec.data.batch_size,
         device=device,
         checkpoints_dir=checkpoints_dir,
         metrics_path=experiment_dir / "linear_probe_metrics.csv",
@@ -595,6 +599,7 @@ def _run_random_probe_experiment(
         "comparison_targets": list(spec.comparison_targets),
         "metrics": {
             "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
             "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
             "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
             "linear_probe_representation_source": spec.linear_probe.representation_source,
@@ -638,7 +643,6 @@ def _run_ssl_eval_experiment(
         train_loader=dataloaders.train_eval,
         test_loader=dataloaders.test_eval,
         config=replace(spec.linear_probe, representation_source=spec.evaluation_representation_source),
-        batch_size=spec.data.batch_size,
         device=device,
         checkpoints_dir=checkpoints_dir,
         metrics_path=experiment_dir / "linear_probe_metrics.csv",
@@ -657,6 +661,7 @@ def _run_ssl_eval_experiment(
         "comparison_targets": list(spec.comparison_targets),
         "metrics": {
             "batch_size": spec.data.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
             "projector_knn_accuracy": knn_accuracy,
             "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
             "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
@@ -680,7 +685,7 @@ def _run_transfer_probe_experiment(
     artifacts_dir: Path,
 ) -> tuple[dict[str, object], dict[str, object]]:
     del artifacts_dir
-    transfer_loaders = build_stl10_dataloaders(spec.transfer, device_type=device.type)
+    transfer_loaders = build_transfer_dataloaders(spec.transfer, device_type=device.type)
     pretrained_name = _require_pretrained_experiment(spec)
     pretrained_spec = manifest[pretrained_name]
     model_or_encoder = _load_pretrained_backbone(spec, pretrained_spec, device)
@@ -690,7 +695,6 @@ def _run_transfer_probe_experiment(
         train_loader=transfer_loaders.train,
         test_loader=transfer_loaders.test,
         config=replace(spec.linear_probe, representation_source="encoder"),
-        batch_size=spec.transfer.batch_size,
         device=device,
         checkpoints_dir=checkpoints_dir,
         metrics_path=experiment_dir / "linear_probe_metrics.csv",
@@ -709,6 +713,7 @@ def _run_transfer_probe_experiment(
         "comparison_targets": list(spec.comparison_targets),
         "metrics": {
             "batch_size": spec.transfer.batch_size,
+            "linear_probe_batch_size": spec.linear_probe.batch_size,
             "linear_probe_best_test_accuracy": linear_probe_summary["best_test_accuracy"],
             "linear_probe_best_epoch": linear_probe_summary["best_epoch"],
             "linear_probe_representation_source": "encoder",
@@ -1068,6 +1073,7 @@ def _experiment_config_rows(spec: ExperimentSpec) -> list[dict[str, object]]:
         {"parameter": "batch_size", "value": spec.data.batch_size},
         {"parameter": "ssl_epochs", "value": spec.ssl.epochs},
         {"parameter": "linear_probe_epochs", "value": spec.linear_probe.epochs},
+        {"parameter": "linear_probe_batch_size", "value": spec.linear_probe.batch_size},
         {"parameter": "supervised_epochs", "value": spec.supervised.epochs},
         {"parameter": "temperature", "value": spec.ssl.temperature},
         {"parameter": "use_projector", "value": spec.ssl.use_projector},
@@ -1190,7 +1196,11 @@ def generate_suite_reports(
         ("augmentation_comparison.png", ["ssl_baseline", "ssl_aug_weak_color", "ssl_aug_no_blur", "ssl_aug_crop_flip_only"], "Augmentation comparison"),
         ("temperature_comparison.png", ["ssl_baseline", "ssl_temp_0_1", "ssl_temp_5_0"], "Temperature comparison"),
         ("batch_size_comparison.png", [name for name in manifest if name == "ssl_baseline" or name.startswith("ssl_batch_")], "Batch-size comparison"),
-        ("transfer_comparison.png", ["transfer_stl10_ssl", "transfer_stl10_sl", "transfer_stl10_random"], "Transfer comparison"),
+        (
+            "transfer_comparison.png",
+            [name for name in manifest if name.startswith("transfer_")],
+            "Transfer comparison",
+        ),
     ]
     for index, (filename, names, title) in enumerate(grouped_entries, start=2):
         rows = [summaries[name] for name in names if name in summaries]

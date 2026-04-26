@@ -59,6 +59,7 @@ class LinearProbeConfig:
     epochs: int = 100
     learning_rate: float = 1e-3
     weight_decay: float = 1e-6
+    batch_size: int = 512
     representation_source: str = "encoder"
 
     def __post_init__(self) -> None:

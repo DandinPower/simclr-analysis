@@ -1,5 +1,6 @@
 .venv
+container_venv
+data/
 __pycache__
 .pytest_cache
-data/
-outputs/
+legacy/

@@ -1,0 +1,15 @@
+{
+  "experiment_name": "random_frozen_backbone",
+  "experiment_type": "random_probe",
+  "device": "cuda",
+  "seed": 42,
+  "command": "/net/home/liaw/NYCU-Course/simclr-analysis/simclr_analysis/recipes/run_experiment.py --experiment random_frozen_backbone --ssl-epochs 600 --batch-size-grid 512,256,128,64,32 --linear-probe-batch-size 512 --output-root outputs/ssl_e600_batch_ablation --device cuda",
+  "python_version": "3.13.9",
+  "torch_version": "2.11.0+cu128",
+  "torchvision_version": "0.26.0+cu128",
+  "dependencies": [],
+  "status": "completed",
+  "started_at_unix": 1777043458.107144,
+  "ended_at_unix": 1777043518.6427014,
+  "duration_seconds": 60.53555727005005
+}

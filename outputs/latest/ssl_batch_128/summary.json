@@ -1,0 +1,22 @@
+{
+  "experiment_name": "ssl_batch_128",
+  "experiment_type": "ssl",
+  "description": "SimCLR batch-size ablation with batch size 128.",
+  "objective": "Measure how batch size 128 changes SSL learning curves and final probe accuracy.",
+  "dataset": "cifar10",
+  "dependencies": [],
+  "comparison_targets": [
+    "ssl_baseline"
+  ],
+  "metrics": {
+    "batch_size": 128,
+    "linear_probe_batch_size": 512,
+    "temperature": 0.5,
+    "use_projector": true,
+    "ssl_best_knn_accuracy": 88.38,
+    "ssl_best_knn_epoch": 580,
+    "linear_probe_best_test_accuracy": 89.02,
+    "linear_probe_best_epoch": 66,
+    "linear_probe_representation_source": "encoder"
+  }
+}

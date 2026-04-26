@@ -1,0 +1,15 @@
+{
+  "experiment_name": "ssl_baseline",
+  "experiment_type": "ssl",
+  "device": "cuda",
+  "seed": 42,
+  "command": "/net/home/liaw/NYCU-Course/simclr-analysis/simclr_analysis/recipes/run_experiment.py --experiment ssl_baseline --ssl-epochs 600 --batch-size-grid 512 --output-root outputs/ssl_baseline_e600_b512 --device cuda",
+  "python_version": "3.13.9",
+  "torch_version": "2.11.0+cu128",
+  "torchvision_version": "0.26.0+cu128",
+  "dependencies": [],
+  "status": "completed",
+  "started_at_unix": 1777032297.4792247,
+  "ended_at_unix": 1777042230.1955326,
+  "duration_seconds": 9932.716307878494
+}

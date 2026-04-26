@@ -22,7 +22,6 @@ def train_linear_probe(
     train_loader,
     test_loader,
     config: LinearProbeConfig,
-    batch_size: int,
     device: torch.device,
     checkpoints_dir: Path,
     *,
@@ -50,8 +49,8 @@ def train_linear_probe(
     train_dataset = TensorDataset(train_features, train_labels)
     test_dataset = TensorDataset(test_features, test_labels)
 
-    train_feature_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    test_feature_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+    train_feature_loader = DataLoader(train_dataset, batch_size=config.batch_size, shuffle=True)
+    test_feature_loader = DataLoader(test_dataset, batch_size=config.batch_size, shuffle=False)
 
     classifier = nn.Linear(
         infer_representation_dim(model_or_encoder, config.representation_source),
@@ -162,6 +161,7 @@ def train_linear_probe(
         "best_test_accuracy": best_accuracy,
         "best_epoch": best_epoch,
         "representation_source": config.representation_source,
+        "batch_size": config.batch_size,
         "feature_dim": classifier.in_features,
         "test_loss": final_evaluation["average_loss"],
         "per_class_metrics": per_class_metrics,

@@ -1,0 +1,167 @@
+\documentclass[12pt]{article}
+
+\usepackage[letterpaper,margin=0.6in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{enumitem}
+\usepackage{authblk}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{csquotes}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{adjustbox}
+\usepackage{listings}
+\usepackage{newtxtext,newtxmath}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=minority]{hyperref}
+\usepackage{titlesec}
+
+% ---------- Colors ----------
+\definecolor{majority}{HTML}{0033A0}
+\definecolor{minority}{HTML}{8A8D8F}
+\definecolor{black}{HTML}{000000}
+\definecolor{listingbg}{HTML}{F7F7F7}
+
+% ---------- Headers/footers ----------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\footrulewidth}{0.6pt}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14mm}
+\setlength{\headsep}{6pt}
+
+\makeatletter
+\fancypagestyle{firststyle}{
+  \fancyhf{}
+  \fancyhead[L]{
+    \includegraphics[height=6mm]{images/logo/nycu_logo.pdf}
+  }
+  \fancyhead[R]{\small \@date}
+  \renewcommand{\headrulewidth}{0.6pt}
+  \fancyfoot[C]{\thepage}
+  \fancyfoot[L]{\footnotesize National Yang Ming Chiao Tung University}
+}
+\makeatother
+
+% ---------- Title block styling ----------
+\makeatletter
+\renewcommand\maketitle{%
+  \begin{center}
+    {\LARGE\bfseries\textcolor{black}{\@title}\par}
+    {\normalsize\@author \par}
+  \end{center}\par
+}
+\makeatother
+
+\renewcommand\Authfont{\normalsize}
+\renewcommand\Affilfont{\small\normalfont}
+\setlength{\affilsep}{2pt}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small}
+\captionsetup{skip=4pt}
+\setlist{itemsep=2pt,topsep=2pt,parsep=0pt,partopsep=0pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\titlespacing*{\subsubsection}{0pt}{4pt}{2pt}
+
+% ---------- Abstract styling ----------
+\renewenvironment{abstract}{
+  \begin{center}\bfseries Abstract\end{center}\vspace{-4pt}
+  \small
+}{\par\normalsize\vspace{4pt}}
+
+% ---------- Listings ----------
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  backgroundcolor=\color{listingbg},
+  showstringspaces=false,
+  keepspaces=true
+}
+
+\lstdefinestyle{appendixcode}{
+  language=Python,
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  breakindent=0pt,
+  columns=fullflexible,
+  frame=single,
+  backgroundcolor=\color{listingbg},
+  showstringspaces=false,
+  keepspaces=true,
+  numbers=left,
+  numberstyle=\tiny\color{minority},
+  numbersep=8pt,
+  xleftmargin=2em,
+  framexleftmargin=1.5em,
+  tabsize=4,
+  postbreak=\mbox{\textcolor{minority}{$\hookrightarrow$}\space}
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{Artificial Intelligence Project \#2 Self Supervised Learning Report}
+\author[1]{414551003 Yong-Cheng Liaw}
+\affil[1]{National Yang Ming Chiao Tung University}
+\date{2026.04.24}
+
+\begin{document}
+\thispagestyle{firststyle}
+\vspace*{-20pt}
+\maketitle
+
+\section{research question and motivation}
+
+\section{research method}
+
+\section{Experiment and Discussion}
+
+\subsection{SSL and SL comparison}
+
+\subsection{Random Fronzen Backbone}
+
+\subsection{Ablation: Types and strengths of augmentation}
+
+\subsection{Ablation: Temperature}
+
+\subsection{Ablation: Batch Size}
+
+\subsection{Ablation: No Projector Head}
+
+\subsection{Ablation: Use Projector Outputs as Representation}
+
+\subsection{Ablation: Transfer Learning}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\clearpage
+\appendix
+\section{Appendix}
+
+This appendix lists the source code used for the SimCLR analysis, 
+
+\subsection{\texttt{simclr\_analysis} Source Bundle}
+\lstinputlisting[
+  style=appendixcode,
+  caption={Source code for the \texttt{simclr\_analysis} package, \texttt{full\_analysis.sh}, and report helper.},
+  label={lst:simclr_analysis_source}
+]{source_code.txt}
+
+\end{document}

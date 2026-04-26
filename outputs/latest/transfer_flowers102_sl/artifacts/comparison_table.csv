@@ -1,0 +1,4 @@
+experiment,primary_metric,secondary_metric,dataset
+transfer_flowers102_sl,38.60790372418279,,flowers102
+transfer_flowers102_ssl,35.550496015612296,,flowers102
+transfer_flowers102_random,19.287689055130915,,flowers102

@@ -1,0 +1,7 @@
+metric,value
+batch_size,512
+linear_probe_batch_size,512
+projector_knn_accuracy,86.21
+linear_probe_best_test_accuracy,86.65
+linear_probe_best_epoch,71
+linear_probe_representation_source,projector

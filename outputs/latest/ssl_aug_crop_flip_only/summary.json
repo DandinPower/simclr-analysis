@@ -1,0 +1,22 @@
+{
+  "experiment_name": "ssl_aug_crop_flip_only",
+  "experiment_type": "ssl",
+  "description": "SimCLR with only crop and horizontal flip augmentations.",
+  "objective": "Measure how removing color and blur augmentations affects SSL learning curves and final probe accuracy.",
+  "dataset": "cifar10",
+  "dependencies": [],
+  "comparison_targets": [
+    "ssl_baseline"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "temperature": 0.5,
+    "use_projector": true,
+    "ssl_best_knn_accuracy": 61.23,
+    "ssl_best_knn_epoch": 600,
+    "linear_probe_best_test_accuracy": 66.66,
+    "linear_probe_best_epoch": 40,
+    "linear_probe_representation_source": "encoder"
+  }
+}

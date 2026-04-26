@@ -1,0 +1,12 @@
+parameter,value
+dataset,cifar10
+batch_size,512
+ssl_epochs,600
+linear_probe_epochs,500
+linear_probe_batch_size,512
+supervised_epochs,600
+temperature,0.5
+use_projector,True
+representation_source,encoder
+transfer_dataset,flowers102
+transfer_batch_size,512

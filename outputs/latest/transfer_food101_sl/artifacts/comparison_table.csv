@@ -1,0 +1,4 @@
+experiment,primary_metric,secondary_metric,dataset
+transfer_food101_sl,22.534653465346533,,food101
+transfer_food101_ssl,21.211881188118813,,food101
+transfer_food101_random,8.118811881188119,,food101

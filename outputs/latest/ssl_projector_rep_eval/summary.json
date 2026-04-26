@@ -1,0 +1,21 @@
+{
+  "experiment_name": "ssl_projector_rep_eval",
+  "experiment_type": "ssl_eval",
+  "description": "Evaluate the baseline SimCLR model using projector outputs as representations.",
+  "objective": "Measure the downstream behavior of using projector outputs instead of encoder outputs for evaluation.",
+  "dataset": "cifar10",
+  "dependencies": [
+    "ssl_baseline"
+  ],
+  "comparison_targets": [
+    "ssl_baseline"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "projector_knn_accuracy": 86.21,
+    "linear_probe_best_test_accuracy": 86.65,
+    "linear_probe_best_epoch": 71,
+    "linear_probe_representation_source": "projector"
+  }
+}

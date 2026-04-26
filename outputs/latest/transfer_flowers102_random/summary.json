@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_flowers102_random",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on flowers102 using the random frozen encoder.",
+  "objective": "Measure transfer performance on flowers102 using the random frozen encoder lower bound.",
+  "dataset": "flowers102",
+  "dependencies": [
+    "random_frozen_backbone"
+  ],
+  "comparison_targets": [
+    "transfer_flowers102_ssl",
+    "transfer_flowers102_sl"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 19.287689055130915,
+    "linear_probe_best_epoch": 494,
+    "linear_probe_representation_source": "encoder"
+  }
+}

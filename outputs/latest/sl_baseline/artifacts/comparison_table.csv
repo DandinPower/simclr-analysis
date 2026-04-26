@@ -1,0 +1,4 @@
+experiment,primary_metric,secondary_metric,dataset
+sl_baseline,92.63,0.5299145563602448,cifar10
+ssl_baseline,88.66,87.9,cifar10
+random_frozen_backbone,40.85,,cifar10

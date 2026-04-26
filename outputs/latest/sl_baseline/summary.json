@@ -1,0 +1,18 @@
+{
+  "experiment_name": "sl_baseline",
+  "experiment_type": "supervised",
+  "description": "Supervised CIFAR-10 baseline with the same CIFAR-adjusted ResNet-18 backbone.",
+  "objective": "Train the supervised baseline from scratch and compare its classifier accuracy with SSL linear probing.",
+  "dataset": "cifar10",
+  "dependencies": [],
+  "comparison_targets": [
+    "ssl_baseline",
+    "random_frozen_backbone"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "supervised_best_test_accuracy": 92.63,
+    "supervised_best_epoch": 600,
+    "supervised_test_loss": 0.5299145563602448
+  }
+}

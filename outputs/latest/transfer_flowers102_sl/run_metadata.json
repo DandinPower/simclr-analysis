@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_flowers102_sl",
+  "experiment_type": "transfer_probe",
+  "device": "cuda",
+  "seed": 42,
+  "command": "/net/home/liaw/NYCU-Course/simclr-analysis/simclr_analysis/recipes/run_experiment.py --experiment transfer_flowers102_sl --transfer-dataset flowers102 --ssl-epochs 600 --supervised-epochs 600 --linear-probe-epochs 500 --batch-size-grid 512,256,128,64,32 --linear-probe-batch-size 512 --output-root outputs/latest --device cuda",
+  "python_version": "3.13.9",
+  "torch_version": "2.11.0+cu128",
+  "torchvision_version": "0.26.0+cu128",
+  "dependencies": [
+    {
+      "experiment_name": "sl_baseline",
+      "output_dir": "outputs/latest/sl_baseline",
+      "checkpoint": null
+    }
+  ],
+  "status": "completed",
+  "started_at_unix": 1777051569.7815273,
+  "ended_at_unix": 1777051673.37356,
+  "duration_seconds": 103.59203267097473
+}

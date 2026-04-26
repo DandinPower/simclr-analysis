@@ -1,0 +1,3 @@
+experiment,primary_metric,secondary_metric,dataset
+ssl_batch_256,88.88,88.23,cifar10
+ssl_baseline,88.66,87.9,cifar10

@@ -1,0 +1,6 @@
+metric,value
+batch_size,512
+linear_probe_batch_size,512
+linear_probe_best_test_accuracy,38.60790372418279
+linear_probe_best_epoch,460
+linear_probe_representation_source,encoder

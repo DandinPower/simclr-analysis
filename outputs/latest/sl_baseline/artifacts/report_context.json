@@ -1,0 +1,34 @@
+{
+  "figure_entries": [
+    {
+      "label": "Figure 1",
+      "caption": "Supervised loss curves",
+      "path": "artifacts/supervised_loss_curve.png"
+    },
+    {
+      "label": "Figure 2",
+      "caption": "Supervised accuracy curves",
+      "path": "artifacts/supervised_accuracy_curve.png"
+    },
+    {
+      "label": "Figure 3",
+      "caption": "Confusion matrix",
+      "path": "artifacts/confusion_matrix.png"
+    },
+    {
+      "label": "Figure 4",
+      "caption": "Per-class accuracy",
+      "path": "artifacts/per_class_accuracy.png"
+    },
+    {
+      "label": "Figure 5",
+      "caption": "Feature projection",
+      "path": "artifacts/feature_projection.png"
+    }
+  ],
+  "discussion_prompts": [
+    "Which figures best explain the performance gap relative to the comparison targets?",
+    "Do the learning curves and final metrics tell a consistent story for this experiment?",
+    "What result here was expected, and what result needs more explanation in the final write-up?"
+  ]
+}

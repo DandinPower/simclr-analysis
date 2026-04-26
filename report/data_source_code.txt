@@ -1,0 +1,544 @@
+Directory structure:
++-- data/
+    +-- __init__.py
+    +-- cifar10.py
+    +-- common.py
+    +-- stl10.py
+    +-- transfer.py
+
+================================================
+FILE: __init__.py
+================================================
+from simclr_analysis.data.cifar10 import (
+    CIFAR10_CLASS_NAMES,
+    CIFAR10_MEAN,
+    CIFAR10_STD,
+    TwoCropsTransform,
+    build_cifar10_dataloaders,
+    build_cifar10_supervised_dataloaders,
+    build_eval_transform,
+    build_ssl_transform,
+    build_supervised_train_transform,
+)
+from simclr_analysis.data.common import ClassificationDataLoaders, SSLDataLoaders
+from simclr_analysis.data.stl10 import (
+    STL10_CLASS_NAMES,
+    STL10_MEAN,
+    STL10_STD,
+    build_stl10_dataloaders,
+    build_stl10_transform,
+)
+from simclr_analysis.data.transfer import (
+    FLOWERS102_CLASS_NAMES,
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    build_flowers102_dataloaders,
+    build_food101_dataloaders,
+    build_image_transfer_transform,
+    build_transfer_dataloaders,
+    normalize_transfer_dataset_name,
+    transfer_dataset_key,
+)
+
+__all__ = [
+    "CIFAR10_CLASS_NAMES",
+    "CIFAR10_MEAN",
+    "CIFAR10_STD",
+    "ClassificationDataLoaders",
+    "FLOWERS102_CLASS_NAMES",
+    "IMAGENET_MEAN",
+    "IMAGENET_STD",
+    "SSLDataLoaders",
+    "STL10_CLASS_NAMES",
+    "STL10_MEAN",
+    "STL10_STD",
+    "TwoCropsTransform",
+    "build_cifar10_dataloaders",
+    "build_cifar10_supervised_dataloaders",
+    "build_eval_transform",
+    "build_flowers102_dataloaders",
+    "build_food101_dataloaders",
+    "build_image_transfer_transform",
+    "build_ssl_transform",
+    "build_stl10_dataloaders",
+    "build_stl10_transform",
+    "build_supervised_train_transform",
+    "build_transfer_dataloaders",
+    "normalize_transfer_dataset_name",
+    "transfer_dataset_key",
+]
+
+
+
+================================================
+FILE: cifar10.py
+================================================
+from __future__ import annotations
+
+from torchvision import datasets, transforms
+import torch
+from torch.utils.data import DataLoader
+
+from simclr_analysis.config import AugmentationConfig, DataConfig
+from simclr_analysis.data.common import ClassificationDataLoaders, SSLDataLoaders
+from simclr_analysis.utils import seed_worker
+
+CIFAR10_CLASS_NAMES = (
+    "airplane",
+    "automobile",
+    "bird",
+    "cat",
+    "deer",
+    "dog",
+    "frog",
+    "horse",
+    "ship",
+    "truck",
+)
+CIFAR10_MEAN = (0.4914, 0.4822, 0.4465)
+CIFAR10_STD = (0.2470, 0.2435, 0.2616)
+
+
+class TwoCropsTransform:
+    def __init__(self, base_transform: transforms.Compose) -> None:
+        self.base_transform = base_transform
+
+    def __call__(self, image):
+        return self.base_transform(image), self.base_transform(image)
+
+
+def _gaussian_blur_kernel_size(image_size: int) -> int:
+    kernel_size = max(3, int(round(image_size * 0.1)))
+    if kernel_size % 2 == 0:
+        kernel_size += 1
+    return kernel_size
+
+
+def _build_common_loader_kwargs(config: DataConfig, device_type: str) -> dict[str, object]:
+    return {
+        "batch_size": config.batch_size,
+        "num_workers": config.num_workers,
+        "pin_memory": device_type == "cuda",
+        "persistent_workers": config.num_workers > 0,
+        "worker_init_fn": seed_worker,
+    }
+
+
+def build_ssl_transform(
+    image_size: int,
+    augmentation: AugmentationConfig,
+) -> transforms.Compose:
+    steps: list[object] = [
+        transforms.RandomResizedCrop(size=image_size, scale=(augmentation.crop_min_scale, 1.0)),
+        transforms.RandomHorizontalFlip(p=augmentation.horizontal_flip_probability),
+    ]
+    if augmentation.use_color_jitter:
+        color_jitter = transforms.ColorJitter(
+            brightness=augmentation.color_jitter_brightness,
+            contrast=augmentation.color_jitter_contrast,
+            saturation=augmentation.color_jitter_saturation,
+            hue=augmentation.color_jitter_hue,
+        )
+        steps.append(
+            transforms.RandomApply(
+                [color_jitter],
+                p=augmentation.color_jitter_probability,
+            )
+        )
+    if augmentation.use_grayscale:
+        steps.append(transforms.RandomGrayscale(p=augmentation.grayscale_probability))
+    if augmentation.use_gaussian_blur:
+        blur = transforms.GaussianBlur(
+            kernel_size=_gaussian_blur_kernel_size(image_size),
+            sigma=(0.1, 2.0),
+        )
+        steps.append(transforms.RandomApply([blur], p=augmentation.gaussian_blur_probability))
+    steps.extend(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+    return transforms.Compose(steps)
+
+
+def build_supervised_train_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.RandomCrop(size=image_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+
+
+def build_eval_transform() -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(CIFAR10_MEAN, CIFAR10_STD),
+        ]
+    )
+
+
+def build_cifar10_dataloaders(
+    config: DataConfig,
+    seed: int,
+    device_type: str,
+) -> SSLDataLoaders:
+    ssl_transform = build_ssl_transform(config.image_size, config.augmentation)
+    eval_transform = build_eval_transform()
+    common_loader_kwargs = _build_common_loader_kwargs(config, device_type)
+
+    ssl_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=TwoCropsTransform(ssl_transform),
+        download=config.download,
+    )
+    train_eval_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=eval_transform,
+        download=config.download,
+    )
+    test_eval_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=False,
+        transform=eval_transform,
+        download=config.download,
+    )
+
+    train_generator = torch.Generator()
+    train_generator.manual_seed(seed)
+
+    ssl_train_loader = DataLoader(
+        ssl_dataset,
+        shuffle=True,
+        drop_last=True,
+        generator=train_generator,
+        **common_loader_kwargs,
+    )
+    train_eval_loader = DataLoader(
+        train_eval_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+    test_eval_loader = DataLoader(
+        test_eval_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+
+    return SSLDataLoaders(
+        ssl_train=ssl_train_loader,
+        train_eval=train_eval_loader,
+        test_eval=test_eval_loader,
+        num_classes=len(CIFAR10_CLASS_NAMES),
+        class_names=CIFAR10_CLASS_NAMES,
+        dataset_name="cifar10",
+    )
+
+
+def build_cifar10_supervised_dataloaders(
+    config: DataConfig,
+    seed: int,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    del seed
+
+    train_transform = build_supervised_train_transform(config.image_size)
+    eval_transform = build_eval_transform()
+    common_loader_kwargs = _build_common_loader_kwargs(config, device_type)
+
+    train_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=True,
+        transform=train_transform,
+        download=config.download,
+    )
+    test_dataset = datasets.CIFAR10(
+        root=config.data_dir,
+        train=False,
+        transform=eval_transform,
+        download=config.download,
+    )
+
+    train_loader = DataLoader(
+        train_dataset,
+        shuffle=True,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+    test_loader = DataLoader(
+        test_dataset,
+        shuffle=False,
+        drop_last=False,
+        **common_loader_kwargs,
+    )
+
+    return ClassificationDataLoaders(
+        train=train_loader,
+        test=test_loader,
+        num_classes=len(CIFAR10_CLASS_NAMES),
+        class_names=CIFAR10_CLASS_NAMES,
+        dataset_name="cifar10",
+    )
+
+
+
+================================================
+FILE: common.py
+================================================
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from torch.utils.data import DataLoader
+
+
+@dataclass(slots=True)
+class SSLDataLoaders:
+    ssl_train: DataLoader
+    train_eval: DataLoader
+    test_eval: DataLoader
+    num_classes: int
+    class_names: tuple[str, ...]
+    dataset_name: str
+
+
+@dataclass(slots=True)
+class ClassificationDataLoaders:
+    train: DataLoader
+    test: DataLoader
+    num_classes: int
+    class_names: tuple[str, ...]
+    dataset_name: str
+
+
+
+================================================
+FILE: stl10.py
+================================================
+from __future__ import annotations
+
+from torchvision import datasets, transforms
+from torch.utils.data import DataLoader
+
+from simclr_analysis.config import TransferConfig
+from simclr_analysis.data.common import ClassificationDataLoaders
+from simclr_analysis.utils import seed_worker
+
+STL10_CLASS_NAMES = (
+    "airplane",
+    "bird",
+    "car",
+    "cat",
+    "deer",
+    "dog",
+    "horse",
+    "monkey",
+    "ship",
+    "truck",
+)
+STL10_MEAN = (0.4467, 0.4398, 0.4066)
+STL10_STD = (0.2603, 0.2566, 0.2713)
+
+
+def build_stl10_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(STL10_MEAN, STL10_STD),
+        ]
+    )
+
+
+def build_stl10_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_stl10_transform(config.image_size)
+    common_loader_kwargs = {
+        "batch_size": config.batch_size,
+        "num_workers": config.num_workers,
+        "pin_memory": device_type == "cuda",
+        "persistent_workers": config.num_workers > 0,
+        "worker_init_fn": seed_worker,
+    }
+
+    train_dataset = datasets.STL10(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.STL10(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=config.batch_size,
+        shuffle=True,
+        drop_last=False,
+        **{key: value for key, value in common_loader_kwargs.items() if key != "batch_size"},
+    )
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=config.batch_size,
+        shuffle=False,
+        drop_last=False,
+        **{key: value for key, value in common_loader_kwargs.items() if key != "batch_size"},
+    )
+
+    return ClassificationDataLoaders(
+        train=train_loader,
+        test=test_loader,
+        num_classes=len(STL10_CLASS_NAMES),
+        class_names=STL10_CLASS_NAMES,
+        dataset_name="stl10",
+    )
+
+
+
+================================================
+FILE: transfer.py
+================================================
+from __future__ import annotations
+
+from torch.utils.data import ConcatDataset, DataLoader
+from torchvision import datasets, transforms
+
+from simclr_analysis.config import TransferConfig
+from simclr_analysis.data.common import ClassificationDataLoaders
+from simclr_analysis.data.stl10 import build_stl10_dataloaders
+from simclr_analysis.utils import seed_worker
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+FLOWERS102_CLASS_NAMES = tuple(f"flower_{index:03d}" for index in range(102))
+
+
+def normalize_transfer_dataset_name(dataset_name: str) -> str:
+    normalized = dataset_name.lower().replace("-", "").replace("_", "")
+    aliases = {
+        "stl10": "stl10",
+        "flowers102": "flowers102",
+        "flower102": "flowers102",
+        "food101": "food101",
+    }
+    if normalized not in aliases:
+        options = ", ".join(sorted(set(aliases.values())))
+        raise ValueError(f"unsupported transfer dataset '{dataset_name}'. Expected one of: {options}")
+    return aliases[normalized]
+
+
+def transfer_dataset_key(dataset_name: str) -> str:
+    return normalize_transfer_dataset_name(dataset_name)
+
+
+def build_image_transfer_transform(image_size: int) -> transforms.Compose:
+    return transforms.Compose(
+        [
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+        ]
+    )
+
+
+def build_transfer_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    dataset_name = normalize_transfer_dataset_name(config.dataset_name)
+    if dataset_name == "stl10":
+        return build_stl10_dataloaders(config, device_type=device_type)
+    if dataset_name == "flowers102":
+        return build_flowers102_dataloaders(config, device_type=device_type)
+    if dataset_name == "food101":
+        return build_food101_dataloaders(config, device_type=device_type)
+    raise AssertionError(f"unhandled transfer dataset: {dataset_name}")
+
+
+def build_flowers102_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_image_transfer_transform(config.image_size)
+    train_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    val_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="val",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.Flowers102(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+    return ClassificationDataLoaders(
+        train=_build_loader(ConcatDataset([train_dataset, val_dataset]), config, device_type, shuffle=True),
+        test=_build_loader(test_dataset, config, device_type, shuffle=False),
+        num_classes=len(FLOWERS102_CLASS_NAMES),
+        class_names=FLOWERS102_CLASS_NAMES,
+        dataset_name="flowers102",
+    )
+
+
+def build_food101_dataloaders(
+    config: TransferConfig,
+    device_type: str,
+) -> ClassificationDataLoaders:
+    transform = build_image_transfer_transform(config.image_size)
+    train_dataset = datasets.Food101(
+        root=config.data_dir,
+        split="train",
+        transform=transform,
+        download=config.download,
+    )
+    test_dataset = datasets.Food101(
+        root=config.data_dir,
+        split="test",
+        transform=transform,
+        download=config.download,
+    )
+    class_names = tuple(getattr(train_dataset, "classes", tuple(str(index) for index in range(101))))
+    return ClassificationDataLoaders(
+        train=_build_loader(train_dataset, config, device_type, shuffle=True),
+        test=_build_loader(test_dataset, config, device_type, shuffle=False),
+        num_classes=len(class_names),
+        class_names=class_names,
+        dataset_name="food101",
+    )
+
+
+def _build_loader(dataset, config: TransferConfig, device_type: str, *, shuffle: bool) -> DataLoader:
+    return DataLoader(
+        dataset,
+        batch_size=config.batch_size,
+        shuffle=shuffle,
+        drop_last=False,
+        num_workers=config.num_workers,
+        pin_memory=device_type == "cuda",
+        persistent_workers=config.num_workers > 0,
+        worker_init_fn=seed_worker,
+    )
+
+

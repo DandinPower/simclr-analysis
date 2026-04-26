@@ -1,0 +1,19 @@
+{
+  "experiment_name": "random_frozen_backbone",
+  "experiment_type": "random_probe",
+  "description": "Randomly initialized frozen backbone with a linear probe lower bound.",
+  "objective": "Measure the linear-probe lower bound from a randomly initialized frozen encoder.",
+  "dataset": "cifar10",
+  "dependencies": [],
+  "comparison_targets": [
+    "ssl_baseline",
+    "sl_baseline"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 40.85,
+    "linear_probe_best_epoch": 99,
+    "linear_probe_representation_source": "encoder"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_food101_sl",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on food101 using the supervised encoder.",
+  "objective": "Measure transfer performance on food101 using the frozen supervised encoder.",
+  "dataset": "food101",
+  "dependencies": [
+    "sl_baseline"
+  ],
+  "comparison_targets": [
+    "transfer_food101_ssl",
+    "transfer_food101_random"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 22.534653465346533,
+    "linear_probe_best_epoch": 207,
+    "linear_probe_representation_source": "encoder"
+  }
+}

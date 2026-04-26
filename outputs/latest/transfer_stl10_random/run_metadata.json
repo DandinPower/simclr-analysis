@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_stl10_random",
+  "experiment_type": "transfer_probe",
+  "device": "cuda",
+  "seed": 42,
+  "command": "/net/home/liaw/NYCU-Course/simclr-analysis/simclr_analysis/recipes/run_experiment.py --experiment transfer_stl10_random --transfer-dataset stl10 --ssl-epochs 600 --supervised-epochs 600 --batch-size-grid 512,256,128,64,32 --linear-probe-batch-size 512 --output-root outputs/latest --device cuda",
+  "python_version": "3.13.9",
+  "torch_version": "2.11.0+cu128",
+  "torchvision_version": "0.26.0+cu128",
+  "dependencies": [
+    {
+      "experiment_name": "random_frozen_backbone",
+      "output_dir": "outputs/latest/random_frozen_backbone",
+      "checkpoint": null
+    }
+  ],
+  "status": "completed",
+  "started_at_unix": 1777049932.3639274,
+  "ended_at_unix": 1777049987.809464,
+  "duration_seconds": 55.445536613464355
+}

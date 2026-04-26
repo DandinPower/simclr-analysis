@@ -1,0 +1,4 @@
+experiment,primary_metric,secondary_metric,dataset
+transfer_stl10_sl,79.0625,,stl10
+transfer_stl10_ssl,75.5875,,stl10
+transfer_stl10_random,35.7125,,stl10

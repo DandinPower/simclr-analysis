@@ -1,0 +1,21 @@
+{
+  "experiment_name": "transfer_stl10_random",
+  "experiment_type": "transfer_probe",
+  "description": "Transfer linear probe on stl10 using the random frozen encoder.",
+  "objective": "Measure transfer performance on stl10 using the random frozen encoder lower bound.",
+  "dataset": "stl10",
+  "dependencies": [
+    "random_frozen_backbone"
+  ],
+  "comparison_targets": [
+    "transfer_stl10_ssl",
+    "transfer_stl10_sl"
+  ],
+  "metrics": {
+    "batch_size": 512,
+    "linear_probe_batch_size": 512,
+    "linear_probe_best_test_accuracy": 35.7125,
+    "linear_probe_best_epoch": 95,
+    "linear_probe_representation_source": "encoder"
+  }
+}

@@ -1,0 +1,5 @@
+metric,value
+batch_size,512
+supervised_best_test_accuracy,92.63
+supervised_best_epoch,600
+supervised_test_loss,0.5299145563602448

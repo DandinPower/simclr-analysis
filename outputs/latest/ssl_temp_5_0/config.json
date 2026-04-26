@@ -1,0 +1,77 @@
+{
+  "name": "ssl_temp_5_0",
+  "experiment_type": "ssl",
+  "description": "SimCLR temperature ablation with temperature=5.0.",
+  "objective": "Measure how temperature=5.0 changes SSL loss, kNN behavior, and linear-probe performance.",
+  "data": {
+    "dataset_name": "cifar10",
+    "data_dir": "data",
+    "batch_size": 512,
+    "num_workers": 4,
+    "image_size": 32,
+    "download": true,
+    "augmentation": {
+      "crop_min_scale": 0.2,
+      "horizontal_flip_probability": 0.5,
+      "color_jitter_brightness": 0.8,
+      "color_jitter_contrast": 0.8,
+      "color_jitter_saturation": 0.8,
+      "color_jitter_hue": 0.2,
+      "color_jitter_probability": 0.8,
+      "grayscale_probability": 0.2,
+      "gaussian_blur_probability": 0.5,
+      "use_color_jitter": true,
+      "use_grayscale": true,
+      "use_gaussian_blur": true
+    }
+  },
+  "ssl": {
+    "epochs": 600,
+    "learning_rate": 0.0003,
+    "weight_decay": 1e-06,
+    "temperature": 5.0,
+    "projector_hidden_dim": 512,
+    "projection_dim": 128,
+    "knn_k": 20,
+    "knn_every": 5,
+    "use_projector": true
+  },
+  "linear_probe": {
+    "epochs": 100,
+    "learning_rate": 0.001,
+    "weight_decay": 1e-06,
+    "batch_size": 512,
+    "representation_source": "encoder"
+  },
+  "supervised": {
+    "epochs": 200,
+    "learning_rate": 0.0003,
+    "weight_decay": 1e-06
+  },
+  "transfer": {
+    "dataset_name": "stl10",
+    "data_dir": "data",
+    "batch_size": 512,
+    "num_workers": 4,
+    "image_size": 32,
+    "download": true
+  },
+  "report": {
+    "embedding_max_samples": 2000,
+    "embedding_seed": 42,
+    "augmentation_preview_samples": 6
+  },
+  "runtime": {
+    "output_dir": "outputs/latest/ssl_temp_5_0",
+    "device": "cuda",
+    "seed": 42
+  },
+  "dependencies": [],
+  "comparison_targets": [
+    "ssl_baseline"
+  ],
+  "pretrained_experiment": null,
+  "pretrained_checkpoint": null,
+  "evaluation_representation_source": "encoder",
+  "notes": []
+}
